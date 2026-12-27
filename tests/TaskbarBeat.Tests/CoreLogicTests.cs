@@ -1557,4 +1557,84 @@ public sealed class CoreLogicTests
         Assert.Equal(1, step2.SelectedIndex);
         Assert.Null(step2.NextPinState.PinnedSourceId);
     }
+
+    [Fact]
+    public void TaskbarTracker_ComputeTrackToastPosition_AboveWidgetAlignsLeftAndRightCleanly()
+    {
+        var workArea = new Rect(0, 0, 2560, 1392);
+
+        // Bottom-left widget anchor -> toast aligns flush on left edge, 10px above widget
+        var leftAnchor = new Rect(16, 1396, 248, 40);
+        var leftPos = TaskbarTracker.ComputeTrackToastPosition(
+            OsdPosition.AboveWidget, TaskbarAlignment.Left, 312, 74, workArea, leftAnchor);
+        Assert.Equal(16, leftPos.X);
+        Assert.Equal(1312, leftPos.Y);
+
+        // Bottom-right widget anchor -> toast aligns flush on right edge, clamped inside workArea
+        var rightAnchor = new Rect(1980, 1396, 248, 40);
+        var rightPos = TaskbarTracker.ComputeTrackToastPosition(
+            OsdPosition.AboveWidget, TaskbarAlignment.Right, 312, 74, workArea, rightAnchor);
+        Assert.Equal(1916, rightPos.X);
+        Assert.Equal(1312, rightPos.Y);
+    }
+
+    [Fact]
+    public void TaskbarTracker_ComputeTrackToastPosition_AboveWidgetFallsBackWhenNoAnchor()
+    {
+        var workArea = new Rect(0, 0, 1920, 1032);
+
+        var leftFallback = TaskbarTracker.ComputeTrackToastPosition(
+            OsdPosition.AboveWidget, TaskbarAlignment.Left, 312, 74, workArea, widgetAnchorDip: null);
+        Assert.Equal(12, leftFallback.X);
+        Assert.Equal(1032 - 74 - 12, leftFallback.Y);
+
+        var rightFallback = TaskbarTracker.ComputeTrackToastPosition(
+            OsdPosition.AboveWidget, TaskbarAlignment.Right, 312, 74, workArea, widgetAnchorDip: null);
+        Assert.Equal(1920 - 312 - 12, rightFallback.X);
+        Assert.Equal(1032 - 74 - 12, rightFallback.Y);
+    }
+
+    [Fact]
+    public void TrackToastWindow_AboveWidgetPosition_ShowsWithFullWindowOpacity()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ToastAnchor_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settings = new SettingsService(filePath);
+                Assert.Equal(OsdPosition.AboveWidget, settings.Current.TrackToastPosition);
+
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var workArea = new Rect(-20000, -21000, 1920, 1040);
+                var anchor = new Rect(-19984, -19956, 248, 40);
+
+                var toast = new TrackToastWindow(() => { });
+                toast.ShowTrack(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Spotify",
+                    Title = "Test Song",
+                    Artist = "Test Artist"
+                }, settings.Current, palette, workArea, anchor);
+                toast.UpdateLayout();
+
+                Assert.True(toast.IsVisible);
+                Assert.Equal(1.0, toast.Opacity, precision: 2);
+                Assert.Equal(-19984, toast.Left);
+                Assert.True(toast.Top + toast.Height <= anchor.Top);
+
+                toast.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

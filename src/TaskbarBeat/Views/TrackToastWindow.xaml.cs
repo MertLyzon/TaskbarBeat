@@ -17,6 +17,7 @@ public partial class TrackToastWindow : Window
     private IntPtr _hwnd;
     private bool _hasNativeBackdrop;
     private bool _isHovered;
+    private int _currentDurationSeconds = 3;
 
     public TrackToastWindow(Action onClickAction)
     {
@@ -48,13 +49,16 @@ public partial class TrackToastWindow : Window
         MediaSessionInfo media,
         AppSettings settings,
         WidgetPalette palette,
-        Rect workAreaDip)
+        Rect workAreaDip,
+        Rect? widgetAnchorDip = null)
     {
         bool tr = settings.Language == AppLanguage.Turkish;
         EyebrowText.Text = tr ? "ŞİMDİ ÇALIYOR" : "NOW PLAYING";
         EyebrowText.Foreground = palette.AccentBrush;
+        SourcePill.Background = palette.BadgeBackgroundBrush;
         SourceBadgeText.Text = media.HasSession ? media.SourceDisplayName : "TaskbarBeat";
         SourceBadgeText.Foreground = palette.SecondaryTextBrush;
+        ToastProgressBar.Background = palette.AccentBrush;
 
         TitleText.Text = media.HasTitle ? media.Title : (tr ? "Örnek Şarkı" : "Sample Track");
         TitleText.Foreground = palette.PrimaryTextBrush;
@@ -68,21 +72,30 @@ public partial class TrackToastWindow : Window
         ArtImage.Source = media.Thumbnail;
         ArtFallback.Visibility = media.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
 
-        var pos = TaskbarTracker.ComputeOsdPosition(settings.TrackToastPosition, Width, Height, workAreaDip);
+        var pos = TaskbarTracker.ComputeTrackToastPosition(
+            settings.TrackToastPosition,
+            settings.Alignment,
+            Width,
+            Height,
+            workAreaDip,
+            widgetAnchorDip);
         Left = pos.X;
         Top = pos.Y;
 
         var (startX, startY) = GetSlideStartOffset(settings.TrackToastPosition);
         ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
         ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        CardRoot.BeginAnimation(OpacityProperty, null);
         BeginAnimation(OpacityProperty, null);
 
+        // Keep Window.Opacity = 1.0 on non-layered DWM Acrylic windows; animate inner CardRoot instead
+        Opacity = 1.0;
+        CardRoot.Opacity = 0.0;
         ToastSlideTransform.X = startX;
         ToastSlideTransform.Y = startY;
 
         if (!IsVisible)
         {
-            Opacity = 0;
             Show();
         }
 
@@ -94,25 +107,36 @@ public partial class TrackToastWindow : Window
                 _hwnd,
                 NativeMethods.HWND_TOPMOST,
                 0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
         }
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
+        CardRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
         ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
         ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
 
+        _currentDurationSeconds = Math.Clamp(settings.TrackToastDurationSeconds, 2, 10);
+        StartCountdownAnimation(TimeSpan.FromSeconds(_currentDurationSeconds));
+
         _dismissTimer.Stop();
-        _dismissTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(settings.TrackToastDurationSeconds, 2, 10));
+        _dismissTimer.Interval = TimeSpan.FromSeconds(_currentDurationSeconds);
         _dismissTimer.Start();
+    }
+
+    private void StartCountdownAnimation(TimeSpan duration)
+    {
+        ToastProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ToastProgressScale.ScaleX = 1.0;
+        ToastProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.0, duration));
     }
 
     private static (double X, double Y) GetSlideStartOffset(OsdPosition position) => position switch
     {
-        OsdPosition.TopLeft or OsdPosition.BottomLeft => (-18, 0),
-        OsdPosition.TopRight or OsdPosition.BottomRight => (18, 0),
-        OsdPosition.TopCenter => (0, -14),
-        _ => (0, 14)
+        OsdPosition.AboveWidget => (0, 12),
+        OsdPosition.TopLeft or OsdPosition.BottomLeft => (-16, 0),
+        OsdPosition.TopRight or OsdPosition.BottomRight => (16, 0),
+        OsdPosition.TopCenter => (0, -12),
+        _ => (0, 12)
     };
 
     public void ApplyBackdropAndTint(WidgetPalette palette)
@@ -144,31 +168,49 @@ public partial class TrackToastWindow : Window
 
     private void FadeOutAndHide()
     {
-        var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(220));
+        var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180));
         anim.Completed += (_, _) =>
         {
             if (!_isHovered && !_dismissTimer.IsEnabled)
             {
                 Hide();
+                CardRoot.BeginAnimation(OpacityProperty, null);
+                CardRoot.Opacity = 1.0;
             }
         };
-        BeginAnimation(OpacityProperty, anim);
+        CardRoot.BeginAnimation(OpacityProperty, anim);
     }
 
-    private void Root_MouseEnter(object sender, MouseEventArgs e) => _isHovered = true;
+    private void Root_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _isHovered = true;
+        ToastProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ToastProgressScale.ScaleX = 1.0;
+    }
 
     private void Root_MouseLeave(object sender, MouseEventArgs e)
     {
         _isHovered = false;
+        var grace = TimeSpan.FromSeconds(1.2);
+        StartCountdownAnimation(grace);
         _dismissTimer.Stop();
-        _dismissTimer.Interval = TimeSpan.FromSeconds(1.2);
+        _dismissTimer.Interval = grace;
         _dismissTimer.Start();
     }
 
     private void Root_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         _dismissTimer.Stop();
+        ToastProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         Hide();
         _onClickAction();
+    }
+
+    private void Root_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        _dismissTimer.Stop();
+        ToastProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        Hide();
     }
 }

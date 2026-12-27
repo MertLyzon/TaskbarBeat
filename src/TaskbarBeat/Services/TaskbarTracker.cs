@@ -432,6 +432,38 @@ public sealed class TaskbarTracker : IDisposable
         return new Point(Math.Round(left), Math.Round(top));
     }
 
+    public static Point ComputeTrackToastPosition(
+        OsdPosition position,
+        TaskbarAlignment alignment,
+        double widthDip,
+        double heightDip,
+        Rect workAreaDip,
+        Rect? widgetAnchorDip = null,
+        double margin = 12)
+    {
+        if (position != OsdPosition.AboveWidget)
+        {
+            return ComputeOsdPosition(position, widthDip, heightDip, workAreaDip, 16);
+        }
+
+        if (widgetAnchorDip is { Width: > 0, Height: > 0 } anchor)
+        {
+            double rawLeft = alignment == TaskbarAlignment.Right
+                ? anchor.Right - widthDip
+                : anchor.Left;
+
+            double minLeft = workAreaDip.Left + 8;
+            double maxLeft = Math.Max(minLeft, workAreaDip.Right - widthDip - 8);
+            double left = Math.Clamp(rawLeft, minLeft, maxLeft);
+
+            double top = Math.Max(workAreaDip.Top + 8, anchor.Top - heightDip - 10);
+            return new Point(Math.Round(left), Math.Round(top));
+        }
+
+        var fallback = alignment == TaskbarAlignment.Right ? OsdPosition.BottomRight : OsdPosition.BottomLeft;
+        return ComputeOsdPosition(fallback, widthDip, heightDip, workAreaDip, margin);
+    }
+
     public Rect GetFlyoutAnchorDipRect() => ToAnchorDipRect(LastPlacement);
     public Rect GetMonitorWorkAreaDipRect() => ToWorkAreaDipRect(LastPlacement);
 

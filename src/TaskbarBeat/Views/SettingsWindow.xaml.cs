@@ -13,6 +13,16 @@ namespace TaskbarBeat.Views;
 public partial class SettingsWindow : Window
 {
     private static readonly int[] HideDelayValues = [0, 3, 5, 15, 30];
+    private static readonly OsdPosition[] ToastPositionOrder =
+    [
+        OsdPosition.AboveWidget,
+        OsdPosition.BottomLeft,
+        OsdPosition.BottomCenter,
+        OsdPosition.BottomRight,
+        OsdPosition.TopLeft,
+        OsdPosition.TopCenter,
+        OsdPosition.TopRight
+    ];
     private static readonly string[] DefaultFilterApps = ["Chrome", "Microsoft Edge", "Firefox", "Brave", "Opera", "Spotify", "Apple Music", "VLC", "Media Player"];
 
     private readonly SettingsService _settingsService;
@@ -156,9 +166,10 @@ public partial class SettingsWindow : Window
             _ => 0
         };
 
-        ToastPosCombo.SelectedIndex = (int)s.TrackToastPosition;
-        LockPosCombo.SelectedIndex = (int)s.LockKeysPosition;
-        VolumeOsdPosCombo.SelectedIndex = (int)s.VolumeOsdPosition;
+        int toastPosIdx = Array.IndexOf(ToastPositionOrder, s.TrackToastPosition);
+        ToastPosCombo.SelectedIndex = toastPosIdx >= 0 ? toastPosIdx : 0;
+        LockPosCombo.SelectedIndex = Math.Clamp((int)s.LockKeysPosition, 0, 5);
+        VolumeOsdPosCombo.SelectedIndex = Math.Clamp((int)s.VolumeOsdPosition, 0, 5);
 
         WidthSlider.Value = s.WidgetWidth;
         LeftOffsetSlider.Value = s.LeftOffsetPx;
@@ -301,11 +312,15 @@ public partial class SettingsWindow : Window
             tr ? "Ayna (Ortalı)" : "Mirrored (Center)",
             tr ? "Hafif Parlama" : "Subtle Glow");
 
+        string[] toastPositions = tr
+            ? ["Widget Üstü (Akıllı)", "Sol Alt", "Alt Orta", "Sağ Alt", "Sol Üst", "Üst Orta", "Sağ Üst"]
+            : ["Above Widget (Smart)", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right"];
+
         string[] osdPositions = tr
             ? ["Sol Üst", "Üst Orta", "Sağ Üst", "Sol Alt", "Alt Orta", "Sağ Alt"]
             : ["Top Left", "Top Center", "Top Right", "Bottom Left", "Bottom Center", "Bottom Right"];
 
-        RefillCombo(ToastPosCombo, osdPositions);
+        RefillCombo(ToastPosCombo, toastPositions);
         RefillCombo(LockPosCombo, osdPositions);
         RefillCombo(VolumeOsdPosCombo, osdPositions);
 
@@ -346,7 +361,7 @@ public partial class SettingsWindow : Window
             ? "TaskbarBeat v2.4 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, uyku zamanlayıcısı, tek tıkla kaynak geçişi, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
             : "TaskbarBeat v2.4 is 100% free and open-source (MIT). Includes native seamless taskbar blending, sleep timer, 1-click source switcher, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.4.3" : "Current version: v2.4.3";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.5.0" : "Current version: v2.5.0";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
         LblBackupTitle.Text = tr ? "Ayar Yedekleme" : "Settings Backup";
         ImportExportStatusText.Text = tr
@@ -654,7 +669,8 @@ public partial class SettingsWindow : Window
         };
         updated.VisualizerSensitivity = Math.Round(VisualizerSensSlider.Value, 2);
         updated.EnableTrackToast = ChkEnableTrackToast.IsChecked == true;
-        updated.TrackToastPosition = (OsdPosition)Math.Clamp(ToastPosCombo.SelectedIndex, 0, 5);
+        int toastIdx = Math.Clamp(ToastPosCombo.SelectedIndex, 0, ToastPositionOrder.Length - 1);
+        updated.TrackToastPosition = ToastPositionOrder[toastIdx];
         updated.TrackToastDurationSeconds = (int)Math.Round(ToastDurationSlider.Value);
         updated.EnableLockKeysOsd = ChkEnableLockKeys.IsChecked == true;
         updated.LockKeysPosition = (OsdPosition)Math.Clamp(LockPosCombo.SelectedIndex, 0, 5);
