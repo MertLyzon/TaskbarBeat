@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>TaskbarBeat</AssemblyName>
     <RootNamespace>TaskbarBeat</RootNamespace>
     <Version>1.0.0</Version>
