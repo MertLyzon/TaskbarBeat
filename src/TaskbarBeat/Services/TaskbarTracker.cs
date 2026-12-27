@@ -241,33 +241,6 @@ public sealed class TaskbarTracker : IDisposable
     public TaskbarPlacement ComputePlacement(AppSettings settings)
         => ComputePlacementForMonitor(settings, settings.TargetMonitorDevice);
 
-    public (SolvedInlineToastLayout Layout, IntPtr TaskbarHwnd) ComputeInlineToastPlacement(AppSettings settings)
-    {
-        EnsureTaskbarCache();
-        if (_cachedTaskbars.Count == 0)
-        {
-            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, ExpandsRight: true, DpiScale: 1.0), IntPtr.Zero);
-        }
-
-        MonitorTaskbarInfo target = _cachedTaskbars.FirstOrDefault(t =>
-            !string.IsNullOrWhiteSpace(settings.TargetMonitorDevice)
-            && !string.Equals(settings.TargetMonitorDevice, AppSettings.AllMonitorsToken, StringComparison.Ordinal)
-            && string.Equals(t.DeviceName, settings.TargetMonitorDevice, StringComparison.OrdinalIgnoreCase))
-            ?? _cachedTaskbars.FirstOrDefault(t => t.IsPrimary)
-            ?? _cachedTaskbars[0];
-
-        var zone = MeasureTaskbarZones(target);
-        bool isHidden = !NativeMethods.IsWindowVisible(target.TaskbarHwnd)
-                        || zone.TaskbarRect.Height < 10
-                        || zone.TaskbarRect.Top >= target.MonitorRect.Bottom - 2;
-        if (isHidden)
-        {
-            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, ExpandsRight: true, DpiScale: zone.DpiScale), target.TaskbarHwnd);
-        }
-
-        return (TaskbarLayoutSolver.SolveInlineToast(zone, settings), target.TaskbarHwnd);
-    }
-
     public TaskbarPlacement ComputePlacementForMonitor(AppSettings settings, string? specificDeviceName)
     {
         EnsureTaskbarCache();
@@ -457,44 +430,6 @@ public sealed class TaskbarTracker : IDisposable
         };
 
         return new Point(Math.Round(left), Math.Round(top));
-    }
-
-    public static Point ComputeTrackToastPosition(
-        OsdPosition position,
-        TaskbarAlignment alignment,
-        double widthDip,
-        double heightDip,
-        Rect workAreaDip,
-        Rect? widgetAnchorDip = null,
-        double margin = 12)
-    {
-        if (position == OsdPosition.TaskbarInline)
-        {
-            // When inline slot does not fit (e.g. crowded taskbar), fall back cleanly above the widget
-            return ComputeTrackToastPosition(OsdPosition.AboveWidget, alignment, widthDip, heightDip, workAreaDip, widgetAnchorDip, margin);
-        }
-
-        if (position != OsdPosition.AboveWidget)
-        {
-            return ComputeOsdPosition(position, widthDip, heightDip, workAreaDip, 16);
-        }
-
-        if (widgetAnchorDip is { Width: > 0, Height: > 0 } anchor)
-        {
-            double rawLeft = alignment == TaskbarAlignment.Right
-                ? anchor.Right - widthDip
-                : anchor.Left;
-
-            double minLeft = workAreaDip.Left + 8;
-            double maxLeft = Math.Max(minLeft, workAreaDip.Right - widthDip - 8);
-            double left = Math.Clamp(rawLeft, minLeft, maxLeft);
-
-            double top = Math.Max(workAreaDip.Top + 8, anchor.Top - heightDip - 10);
-            return new Point(Math.Round(left), Math.Round(top));
-        }
-
-        var fallback = alignment == TaskbarAlignment.Right ? OsdPosition.BottomRight : OsdPosition.BottomLeft;
-        return ComputeOsdPosition(fallback, widthDip, heightDip, workAreaDip, margin);
     }
 
     public Rect GetFlyoutAnchorDipRect() => ToAnchorDipRect(LastPlacement);

@@ -24,13 +24,11 @@ public partial class App : Application
     private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
     private FlyoutWindow? _flyoutWindow;
-    private TrackToastWindow? _trackToastWindow;
     private LockKeysWindow? _lockKeysWindow;
     private VolumeOsdWindow? _volumeOsdWindow;
     private SettingsWindow? _settingsWindow;
 
     private string _lastMonitorSetting = string.Empty;
-    private string _lastToastedTrackKey = string.Empty;
     private string _lastLyricsTrackKey = string.Empty;
     private IReadOnlyList<LyricLine> _currentLyrics = Array.Empty<LyricLine>();
     private CancellationTokenSource? _lyricsCts;
@@ -158,7 +156,6 @@ public partial class App : Application
                     _visualizerService.Configure(settings.EnableVisualizer, media.HasSession && media.IsPlaying, settings.VisualizerSensitivity);
                     _trayIconService.UpdateState(media, settings, _isManuallyHidden);
                     _flyoutWindow?.ApplyPalette(ResolveMediaPalette(settings));
-                    MaybeShowTrackToast(media, settings);
                     MaybeFetchLyrics(media, settings);
                 });
             };
@@ -331,37 +328,6 @@ public partial class App : Application
                 _flyoutWindow?.SetLyrics(lines);
                 foreach (var w in _widgetWindows) w.SetLyrics(lines);
             });
-        });
-    }
-
-    private void MaybeShowTrackToast(MediaSessionInfo media, AppSettings settings)
-    {
-        if (!settings.EnableTrackToast || !media.HasSession || !media.HasTitle || !media.IsPlaying)
-        {
-            return;
-        }
-
-        string trackKey = $"{media.SourceAppId}|{media.Title}|{media.Artist}";
-        if (string.Equals(trackKey, _lastToastedTrackKey, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        _lastToastedTrackKey = trackKey;
-        if (_flyoutWindow is { IsVisible: true }) return;
-
-        var (inlineLayout, trayHwnd) = _taskbarTracker!.ComputeInlineToastPlacement(settings);
-        GetOrCreateTrackToast().ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip(), inlineLayout, trayHwnd);
-    }
-
-    private TrackToastWindow GetOrCreateTrackToast()
-    {
-        return _trackToastWindow ??= new TrackToastWindow(() =>
-        {
-            if (_mediaService is not null && _mediaService.CurrentMedia.HasSession)
-            {
-                _mediaService.FocusActiveApp();
-            }
         });
     }
 
@@ -539,12 +505,6 @@ public partial class App : Application
                 _settingsService,
                 monitors,
                 seenApps,
-                previewToast: () =>
-                {
-                    if (_settingsService is null) return;
-                    var (inlineLayout, trayHwnd) = _taskbarTracker!.ComputeInlineToastPlacement(_settingsService.Current);
-                    GetOrCreateTrackToast().ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip(), inlineLayout, trayHwnd);
-                },
                 previewLockKeys: () =>
                 {
                     if (_settingsService is null) return;
@@ -605,7 +565,6 @@ public partial class App : Application
     private void ExitApplication()
     {
         LoggerService.Info("TaskbarBeat exiting cleanly.");
-        try { _trackToastWindow?.Close(); } catch { }
         try { _lockKeysWindow?.Close(); } catch { }
         try { _volumeOsdWindow?.Close(); } catch { }
         try { _flyoutWindow?.Close(); } catch { }

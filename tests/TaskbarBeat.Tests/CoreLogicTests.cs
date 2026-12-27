@@ -397,7 +397,6 @@ public sealed class CoreLogicTests
         {
             var service = new SettingsService(filePath);
             Assert.True(service.Current.EnableVisualizer);
-            Assert.True(service.Current.EnableTrackToast);
             Assert.True(service.Current.EnableLockKeysOsd);
             Assert.True(service.Current.ShowFlyoutOnMediaKeys);
 
@@ -416,9 +415,6 @@ public sealed class CoreLogicTests
                 EnableVisualizer = true,
                 VisualizerMode = VisualizerStyle.Mirror,
                 VisualizerSensitivity = 9.0,
-                EnableTrackToast = false,
-                TrackToastPosition = OsdPosition.BottomLeft,
-                TrackToastDurationSeconds = 50,
                 EnableLockKeysOsd = false,
                 LockKeysPosition = OsdPosition.TopCenter,
                 IgnoredApps = ["Chrome", "Microsoft Edge"],
@@ -437,8 +433,6 @@ public sealed class CoreLogicTests
             Assert.Equal(15, reloaded.Current.FlyoutAutoDismissSeconds);
             Assert.Equal(VisualizerStyle.Mirror, reloaded.Current.VisualizerMode);
             Assert.Equal(3.0, reloaded.Current.VisualizerSensitivity, precision: 2);
-            Assert.Equal(OsdPosition.BottomLeft, reloaded.Current.TrackToastPosition);
-            Assert.Equal(10, reloaded.Current.TrackToastDurationSeconds);
             Assert.Equal(OsdPosition.TopCenter, reloaded.Current.LockKeysPosition);
             Assert.Equal(["Chrome", "Microsoft Edge"], reloaded.Current.IgnoredApps);
             Assert.Equal(380, reloaded.Current.WidgetWidth);
@@ -1023,11 +1017,6 @@ public sealed class CoreLogicTests
                 flyout.UpdateLayout();
                 flyout.Close();
 
-                var toast = new TrackToastWindow(() => { });
-                toast.ShowTrack(MediaSessionInfo.Empty, settings.Current, palette, offscreenWork);
-                toast.UpdateLayout();
-                toast.Close();
-
                 var lockKeys = new LockKeysWindow();
                 lockKeys.ShowLockState(LockKeyKind.CapsLock, isOn: true, settings.Current, palette, offscreenWork);
                 lockKeys.UpdateLayout();
@@ -1556,212 +1545,5 @@ public sealed class CoreLogicTests
         var step2 = SessionSelectionEngine.Select(chromePaused, step1.NextPinState, t0 + TimeSpan.FromSeconds(2));
         Assert.Equal(1, step2.SelectedIndex);
         Assert.Null(step2.NextPinState.PinnedSourceId);
-    }
-
-    [Fact]
-    public void TaskbarTracker_ComputeTrackToastPosition_AboveWidgetAlignsLeftAndRightCleanly()
-    {
-        var workArea = new Rect(0, 0, 2560, 1392);
-
-        // Bottom-left widget anchor -> toast aligns flush on left edge, 10px above widget
-        var leftAnchor = new Rect(16, 1396, 248, 40);
-        var leftPos = TaskbarTracker.ComputeTrackToastPosition(
-            OsdPosition.AboveWidget, TaskbarAlignment.Left, 312, 74, workArea, leftAnchor);
-        Assert.Equal(16, leftPos.X);
-        Assert.Equal(1312, leftPos.Y);
-
-        // Bottom-right widget anchor -> toast aligns flush on right edge, clamped inside workArea
-        var rightAnchor = new Rect(1980, 1396, 248, 40);
-        var rightPos = TaskbarTracker.ComputeTrackToastPosition(
-            OsdPosition.AboveWidget, TaskbarAlignment.Right, 312, 74, workArea, rightAnchor);
-        Assert.Equal(1916, rightPos.X);
-        Assert.Equal(1312, rightPos.Y);
-    }
-
-    [Fact]
-    public void TaskbarTracker_ComputeTrackToastPosition_AboveWidgetFallsBackWhenNoAnchor()
-    {
-        var workArea = new Rect(0, 0, 1920, 1032);
-
-        var leftFallback = TaskbarTracker.ComputeTrackToastPosition(
-            OsdPosition.AboveWidget, TaskbarAlignment.Left, 312, 74, workArea, widgetAnchorDip: null);
-        Assert.Equal(12, leftFallback.X);
-        Assert.Equal(1032 - 74 - 12, leftFallback.Y);
-
-        var rightFallback = TaskbarTracker.ComputeTrackToastPosition(
-            OsdPosition.AboveWidget, TaskbarAlignment.Right, 312, 74, workArea, widgetAnchorDip: null);
-        Assert.Equal(1920 - 312 - 12, rightFallback.X);
-        Assert.Equal(1032 - 74 - 12, rightFallback.Y);
-    }
-
-    [Fact]
-    public void TrackToastWindow_AboveWidgetPosition_ShowsWithFullWindowOpacity()
-    {
-        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ToastAnchor_{Guid.NewGuid():N}");
-        string filePath = Path.Combine(tempDir, "settings.json");
-
-        try
-        {
-            RunOnSta(() =>
-            {
-                var settings = new SettingsService(filePath);
-                Assert.Equal(OsdPosition.TaskbarInline, settings.Current.TrackToastPosition);
-                settings.Update(s => s.TrackToastPosition = OsdPosition.AboveWidget);
-
-                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
-                var workArea = new Rect(-20000, -21000, 1920, 1040);
-                var anchor = new Rect(-19984, -19956, 248, 40);
-
-                var toast = new TrackToastWindow(() => { });
-                toast.ShowTrack(MediaSessionInfo.Empty with
-                {
-                    HasSession = true,
-                    SourceDisplayName = "Spotify",
-                    Title = "Test Song",
-                    Artist = "Test Artist"
-                }, settings.Current, palette, workArea, anchor);
-                toast.UpdateLayout();
-
-                Assert.True(toast.IsVisible);
-                Assert.Equal(1.0, toast.Opacity, precision: 2);
-                Assert.Equal(-19984, toast.Left);
-                Assert.True(toast.Top + toast.Height <= anchor.Top);
-
-                toast.Close();
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, recursive: true);
-            }
-        }
-    }
-
-    [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_LeftWidgetExpandsRightBeforeStartButton()
-    {
-        var zone = new TaskbarZoneSnapshot(
-            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
-            StartRect: new PixelRect(970, 1392, 1015, 1440),
-            TaskListRect: new PixelRect(1015, 1392, 1459, 1440),
-            TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
-            DpiScale: 1.0,
-            IsSecondary: false);
-
-        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248, LeftOffsetPx = 12 };
-        var widget = TaskbarLayoutSolver.Solve(zone, settings);
-        var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
-
-        Assert.True(solved.FitsInline);
-        Assert.True(solved.ExpandsRight);
-        Assert.Equal(widget.LeftPx + widget.WidthPx + 8, solved.LeftPx);
-        Assert.True(solved.LeftPx + solved.WidthPx <= 970 - 12, $"Overlapped Start button: Right={solved.LeftPx + solved.WidthPx}");
-        Assert.InRange(solved.TopPx, 1392, 1440 - solved.HeightPx);
-    }
-
-    [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_RightWidgetExpandsLeftAfterAppIcons()
-    {
-        var zone = new TaskbarZoneSnapshot(
-            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
-            StartRect: new PixelRect(970, 1392, 1015, 1440),
-            TaskListRect: new PixelRect(1015, 1392, 1459, 1440),
-            TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
-            DpiScale: 1.0,
-            IsSecondary: false);
-
-        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 248, LeftOffsetPx = 12 };
-        var widget = TaskbarLayoutSolver.Solve(zone, settings);
-        var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
-
-        Assert.True(solved.FitsInline);
-        Assert.False(solved.ExpandsRight);
-        Assert.Equal(widget.LeftPx - 8, solved.LeftPx + solved.WidthPx);
-        Assert.True(solved.LeftPx >= 1459 + 12, $"Overlapped app icons: Left={solved.LeftPx}");
-        Assert.InRange(solved.TopPx, 1392, 1440 - solved.HeightPx);
-    }
-
-    [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_FallsBackToOppositeSideOrFloatingWhenCrowded()
-    {
-        // Left side only has ~320px total, widget takes 248px -> inline falls back to empty right side
-        var narrowLeft = new TaskbarZoneSnapshot(
-            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
-            StartRect: new PixelRect(340, 1032, 385, 1080),
-            TaskListRect: new PixelRect(385, 1032, 780, 1080),
-            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
-            DpiScale: 1.0,
-            IsSecondary: false);
-
-        var leftSettings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248, LeftOffsetPx = 12 };
-        var opposite = TaskbarLayoutSolver.SolveInlineToast(narrowLeft, leftSettings);
-        Assert.True(opposite.FitsInline);
-        Assert.False(opposite.ExpandsRight);
-        Assert.True(opposite.LeftPx >= 780 + 12);
-        Assert.True(opposite.LeftPx + opposite.WidthPx <= 1600 - 12);
-
-        // Both sides crowded -> Falls back to AboveWidget (FitsInline = false)
-        var crowded = new TaskbarZoneSnapshot(
-            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
-            StartRect: new PixelRect(100, 1032, 148, 1080),
-            TaskListRect: new PixelRect(148, 1032, 1520, 1080),
-            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
-            DpiScale: 1.0,
-            IsSecondary: false);
-
-        var solved = TaskbarLayoutSolver.SolveInlineToast(crowded, leftSettings);
-        Assert.False(solved.FitsInline);
-    }
-
-    [Fact]
-    public void TrackToastWindow_TaskbarInlineMode_ShowsCompactCapsuleWithoutCrashing()
-    {
-        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_InlineToast_{Guid.NewGuid():N}");
-        string filePath = Path.Combine(tempDir, "settings.json");
-
-        try
-        {
-            RunOnSta(() =>
-            {
-                var settings = new SettingsService(filePath);
-                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
-                var workArea = new Rect(-20000, -21000, 2560, 1392);
-                var inlineLayout = new SolvedInlineToastLayout(
-                    LeftPx: -19728,
-                    TopPx: -19604,
-                    WidthPx: 308,
-                    HeightPx: 40,
-                    FitsInline: true,
-                    ExpandsRight: true,
-                    DpiScale: 1.0);
-
-                var toast = new TrackToastWindow(() => { });
-                toast.ShowTrack(MediaSessionInfo.Empty with
-                {
-                    HasSession = true,
-                    SourceDisplayName = "Spotify",
-                    Title = "Inline Test Song",
-                    Artist = "Inline Test Artist"
-                }, settings.Current, palette, workArea, null, inlineLayout);
-                toast.UpdateLayout();
-
-                Assert.True(toast.IsVisible);
-                Assert.Equal(Visibility.Visible, toast.InlineContentElement.Visibility);
-                Assert.Equal(Visibility.Collapsed, toast.StandardContentElement.Visibility);
-                Assert.Equal(308, toast.Width);
-                Assert.Equal(40, toast.Height);
-
-                toast.Close();
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(tempDir))
-            {
-                Directory.Delete(tempDir, recursive: true);
-            }
-        }
     }
 }

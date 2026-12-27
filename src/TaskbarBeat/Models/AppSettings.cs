@@ -56,9 +56,7 @@ public enum OsdPosition
     TopRight,
     BottomLeft,
     BottomCenter,
-    BottomRight,
-    AboveWidget,
-    TaskbarInline
+    BottomRight
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -130,10 +128,7 @@ public sealed class AppSettings
     public bool PreferAppVolume { get; set; } = true;
     public bool EnableGlobalHotkeys { get; set; } = false;
 
-    // Track Change Toast, Lock Keys OSD & Volume OSD
-    public bool EnableTrackToast { get; set; } = true;
-    public OsdPosition TrackToastPosition { get; set; } = OsdPosition.TaskbarInline;
-    public int TrackToastDurationSeconds { get; set; } = 3;
+    // Lock Keys OSD & Volume OSD
     public bool EnableLockKeysOsd { get; set; } = true;
     public OsdPosition LockKeysPosition { get; set; } = OsdPosition.BottomCenter;
     public bool EnableVolumeOsd { get; set; } = false;
@@ -194,9 +189,6 @@ public sealed class AppSettings
         ShowLyricsOnTaskbar = ShowLyricsOnTaskbar,
         PreferAppVolume = PreferAppVolume,
         EnableGlobalHotkeys = EnableGlobalHotkeys,
-        EnableTrackToast = EnableTrackToast,
-        TrackToastPosition = TrackToastPosition,
-        TrackToastDurationSeconds = TrackToastDurationSeconds,
         EnableLockKeysOsd = EnableLockKeysOsd,
         LockKeysPosition = LockKeysPosition,
         EnableVolumeOsd = EnableVolumeOsd,
@@ -217,7 +209,6 @@ public sealed class AppSettings
         FloatingOpacity = Math.Clamp(FloatingOpacity, 0.60, 1.00);
         FlyoutAutoDismissSeconds = Math.Clamp(FlyoutAutoDismissSeconds, 2, 15);
         VisualizerSensitivity = Math.Clamp(VisualizerSensitivity, 0.4, 3.0);
-        TrackToastDurationSeconds = Math.Clamp(TrackToastDurationSeconds, 2, 10);
 
         if (FloatingLeft.HasValue && (double.IsNaN(FloatingLeft.Value) || double.IsInfinity(FloatingLeft.Value)))
         {

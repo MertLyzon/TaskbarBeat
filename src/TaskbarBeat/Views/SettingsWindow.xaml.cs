@@ -13,23 +13,11 @@ namespace TaskbarBeat.Views;
 public partial class SettingsWindow : Window
 {
     private static readonly int[] HideDelayValues = [0, 3, 5, 15, 30];
-    private static readonly OsdPosition[] ToastPositionOrder =
-    [
-        OsdPosition.TaskbarInline,
-        OsdPosition.AboveWidget,
-        OsdPosition.BottomLeft,
-        OsdPosition.BottomCenter,
-        OsdPosition.BottomRight,
-        OsdPosition.TopLeft,
-        OsdPosition.TopCenter,
-        OsdPosition.TopRight
-    ];
     private static readonly string[] DefaultFilterApps = ["Chrome", "Microsoft Edge", "Firefox", "Brave", "Opera", "Spotify", "Apple Music", "VLC", "Media Player"];
 
     private readonly SettingsService _settingsService;
     private readonly IReadOnlyList<MonitorTaskbarInfo> _monitors;
     private readonly IReadOnlyList<string> _seenApps;
-    private readonly Action? _previewToast;
     private readonly Action? _previewLockKeys;
     private readonly Action? _previewVolumeOsd;
     private WidgetPalette? _pendingPalette;
@@ -41,7 +29,6 @@ public partial class SettingsWindow : Window
         SettingsService settingsService,
         IReadOnlyList<MonitorTaskbarInfo>? monitors = null,
         IReadOnlyList<string>? seenApps = null,
-        Action? previewToast = null,
         Action? previewLockKeys = null,
         Action? previewVolumeOsd = null)
     {
@@ -50,7 +37,6 @@ public partial class SettingsWindow : Window
         _settingsService = settingsService;
         _monitors = monitors ?? TaskbarTracker.EnumerateTaskbars();
         _seenApps = seenApps ?? Array.Empty<string>();
-        _previewToast = previewToast;
         _previewLockKeys = previewLockKeys;
         _previewVolumeOsd = previewVolumeOsd;
 
@@ -167,8 +153,6 @@ public partial class SettingsWindow : Window
             _ => 0
         };
 
-        int toastPosIdx = Array.IndexOf(ToastPositionOrder, s.TrackToastPosition);
-        ToastPosCombo.SelectedIndex = toastPosIdx >= 0 ? toastPosIdx : 0;
         LockPosCombo.SelectedIndex = Math.Clamp((int)s.LockKeysPosition, 0, 5);
         VolumeOsdPosCombo.SelectedIndex = Math.Clamp((int)s.VolumeOsdPosition, 0, 5);
 
@@ -178,7 +162,6 @@ public partial class SettingsWindow : Window
         FloatOpacitySlider.Value = Math.Round(s.FloatingOpacity * 100);
         FlyoutDismissSlider.Value = s.FlyoutAutoDismissSeconds;
         VisualizerSensSlider.Value = s.VisualizerSensitivity;
-        ToastDurationSlider.Value = s.TrackToastDurationSeconds;
         UpdateSliderReadouts();
 
         ChkProgressBar.IsChecked = s.ShowProgressBar;
@@ -193,7 +176,6 @@ public partial class SettingsWindow : Window
         ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
         ChkGlobalHotkeys.IsChecked = s.EnableGlobalHotkeys;
         ChkEnableVisualizer.IsChecked = s.EnableVisualizer;
-        ChkEnableTrackToast.IsChecked = s.EnableTrackToast;
         ChkEnableLockKeys.IsChecked = s.EnableLockKeysOsd;
         ChkEnableVolumeOsd.IsChecked = s.EnableVolumeOsd;
 
@@ -313,15 +295,10 @@ public partial class SettingsWindow : Window
             tr ? "Ayna (Ortalı)" : "Mirrored (Center)",
             tr ? "Hafif Parlama" : "Subtle Glow");
 
-        string[] toastPositions = tr
-            ? ["Görev Çubuğu İçi (Widget Yanı)", "Widget Üstü (Akıllı)", "Sol Alt", "Alt Orta", "Sağ Alt", "Sol Üst", "Üst Orta", "Sağ Üst"]
-            : ["Taskbar Inline (Beside Widget)", "Above Widget (Smart)", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right"];
-
         string[] osdPositions = tr
             ? ["Sol Üst", "Üst Orta", "Sağ Üst", "Sol Alt", "Alt Orta", "Sağ Alt"]
             : ["Top Left", "Top Center", "Top Right", "Bottom Left", "Bottom Center", "Bottom Right"];
 
-        RefillCombo(ToastPosCombo, toastPositions);
         RefillCombo(LockPosCombo, osdPositions);
         RefillCombo(VolumeOsdPosCombo, osdPositions);
 
@@ -349,7 +326,7 @@ public partial class SettingsWindow : Window
         NavTaskbarText.Text = tr ? "Görev Çubuğu" : "Taskbar Widget";
         NavFlyoutText.Text = tr ? "Medya Kartı" : "Media Flyout";
         NavVisualizerText.Text = tr ? "Görselleştirici" : "Visualizer";
-        NavNotificationsText.Text = tr ? "Bildirimler & OSD" : "Toasts & OSD";
+        NavNotificationsText.Text = "OSD";
         NavAppsText.Text = tr ? "Uygulama Filtresi" : "App Filter";
 
         TitleGeneral.Text = tr ? "Genel Ayarlar" : "General Settings";
@@ -406,12 +383,8 @@ public partial class SettingsWindow : Window
         LblVisualizerStyle.Text = tr ? "Görselleştirici stili" : "Visualizer style";
         LblVisualizerSens.Text = tr ? "Hassasiyet" : "Sensitivity";
 
-        TitleNotifications.Text = tr ? "Bildirimler ve Kilit Tuşları" : "Track Toast & Lock Keys OSD";
-        SubNotifications.Text = tr ? "Şarkı değişim bildirimi ve Caps/Num/Scroll Lock için Windows 11 Acrylic OSD." : "Windows 11 Acrylic notifications for track changes and Caps/Num/Scroll Lock.";
-        ChkEnableTrackToast.Content = tr ? "Şarkı değiştiğinde 'Şimdi Çalıyor' bildirimi göster" : "Show 'Now Playing' toast on track change";
-        LblToastPos.Text = tr ? "Bildirim konumu" : "Toast position";
-        LblToastDuration.Text = tr ? "Gösterim süresi" : "Display duration";
-        PreviewToastBtn.Content = tr ? "Şarkı Bildirimini Önizle" : "Preview Track Toast";
+        TitleNotifications.Text = tr ? "Kilit Tuşları ve Ses OSD" : "Lock Keys & Volume OSD";
+        SubNotifications.Text = tr ? "Caps/Num/Scroll Lock ve ses düzeyi için Windows 11 Acrylic OSD." : "Windows 11 Acrylic OSD for Caps/Num/Scroll Lock and volume changes.";
         ChkEnableLockKeys.Content = tr ? "Caps Lock, Num Lock ve Scroll Lock OSD göster" : "Show Caps Lock, Num Lock & Scroll Lock OSD";
         LblLockPos.Text = tr ? "Kilit tuşları konumu" : "Lock keys position";
         PreviewLockBtn.Content = tr ? "Kilit Tuşları OSD'sini Önizle" : "Preview Lock Keys OSD";
@@ -447,8 +420,6 @@ public partial class SettingsWindow : Window
             ValFlyoutDismiss.Text = $"{(int)Math.Round(FlyoutDismissSlider.Value)} {sec}";
         if (ValVisualizerSens is not null && VisualizerSensSlider is not null)
             ValVisualizerSens.Text = $"{VisualizerSensSlider.Value:0.00}x";
-        if (ValToastDuration is not null && ToastDurationSlider is not null)
-            ValToastDuration.Text = $"{(int)Math.Round(ToastDurationSlider.Value)} {sec}";
     }
 
     private void UpdateControlAvailability(AppSettings s)
@@ -464,8 +435,6 @@ public partial class SettingsWindow : Window
         FlyoutDismissSlider.IsEnabled = s.ShowFlyoutOnMediaKeys;
         VisualizerStyleCombo.IsEnabled = s.EnableVisualizer;
         VisualizerSensSlider.IsEnabled = s.EnableVisualizer;
-        ToastPosCombo.IsEnabled = s.EnableTrackToast;
-        ToastDurationSlider.IsEnabled = s.EnableTrackToast;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
         WidgetStyleCombo.IsEnabled = !floating;
@@ -669,10 +638,6 @@ public partial class SettingsWindow : Window
             _ => VisualizerStyle.Bars
         };
         updated.VisualizerSensitivity = Math.Round(VisualizerSensSlider.Value, 2);
-        updated.EnableTrackToast = ChkEnableTrackToast.IsChecked == true;
-        int toastIdx = Math.Clamp(ToastPosCombo.SelectedIndex, 0, ToastPositionOrder.Length - 1);
-        updated.TrackToastPosition = ToastPositionOrder[toastIdx];
-        updated.TrackToastDurationSeconds = (int)Math.Round(ToastDurationSlider.Value);
         updated.EnableLockKeysOsd = ChkEnableLockKeys.IsChecked == true;
         updated.LockKeysPosition = (OsdPosition)Math.Clamp(LockPosCombo.SelectedIndex, 0, 5);
         updated.EnableVolumeOsd = ChkEnableVolumeOsd.IsChecked == true;
@@ -688,7 +653,6 @@ public partial class SettingsWindow : Window
         _settingsService.Save(updated);
     }
 
-    private void PreviewToastBtn_Click(object sender, RoutedEventArgs e) => _previewToast?.Invoke();
     private void PreviewLockBtn_Click(object sender, RoutedEventArgs e) => _previewLockKeys?.Invoke();
     private void PreviewVolumeBtn_Click(object sender, RoutedEventArgs e) => _previewVolumeOsd?.Invoke();
 
