@@ -1441,4 +1441,120 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void SessionSelectionEngine_PinnedPlayingSessionPauses_ImmediatelySwitchesToOtherPlayingSession()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var candidates = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: false, HasTitle: true, IsSystemCurrent: true),
+            new SessionCandidate("spotify", IsPlaying: true, HasTitle: true, IsSystemCurrent: false)
+        };
+        var pin = new SessionPinState("chrome", PinnedWasPlaying: true, PinnedAtUtc: t0 - TimeSpan.FromMinutes(2));
+
+        var result = SessionSelectionEngine.Select(candidates, pin, t0);
+        Assert.Equal(1, result.SelectedIndex);
+        Assert.Null(result.NextPinState.PinnedSourceId);
+    }
+
+    [Fact]
+    public void SessionSelectionEngine_ManualPinOfPausedSession_HoldsBrieflyThenYieldsToPlayingSession()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var candidates = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: false, HasTitle: true, IsSystemCurrent: false),
+            new SessionCandidate("spotify", IsPlaying: true, HasTitle: true, IsSystemCurrent: true)
+        };
+        var pin = new SessionPinState("chrome", PinnedWasPlaying: false, PinnedAtUtc: t0);
+
+        // Within 6s grace hold -> stay on manually selected paused session
+        var held = SessionSelectionEngine.Select(candidates, pin, t0 + TimeSpan.FromSeconds(3));
+        Assert.Equal(0, held.SelectedIndex);
+        Assert.Equal("chrome", held.NextPinState.PinnedSourceId);
+
+        // After 6s hold expires -> yield back to actively playing Spotify
+        var yielded = SessionSelectionEngine.Select(candidates, pin, t0 + TimeSpan.FromSeconds(7));
+        Assert.Equal(1, yielded.SelectedIndex);
+        Assert.Null(yielded.NextPinState.PinnedSourceId);
+    }
+
+    [Fact]
+    public void SessionSelectionEngine_ManualPinOfPausedSession_StaysPinnedWhenNoOtherPlays()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var candidates = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: false, HasTitle: true, IsSystemCurrent: true),
+            new SessionCandidate("spotify", IsPlaying: false, HasTitle: true, IsSystemCurrent: false)
+        };
+        var pin = new SessionPinState("spotify", PinnedWasPlaying: false, PinnedAtUtc: t0 - TimeSpan.FromMinutes(1));
+
+        var result = SessionSelectionEngine.Select(candidates, pin, t0);
+        Assert.Equal(1, result.SelectedIndex);
+        Assert.Equal("spotify", result.NextPinState.PinnedSourceId);
+    }
+
+    [Fact]
+    public void SessionSelectionEngine_BothPlaying_PrefersPinnedOrSystemCurrent()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var candidates = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: true, HasTitle: true, IsSystemCurrent: false),
+            new SessionCandidate("spotify", IsPlaying: true, HasTitle: true, IsSystemCurrent: true)
+        };
+
+        // Unpinned -> picks system current playing session
+        var unpinned = SessionSelectionEngine.Select(candidates, SessionPinState.None, t0);
+        Assert.Equal(1, unpinned.SelectedIndex);
+
+        // Pinned to playing Chrome -> respects user's pin
+        var pinned = SessionSelectionEngine.Select(candidates, new SessionPinState("chrome", PinnedWasPlaying: true, PinnedAtUtc: t0), t0);
+        Assert.Equal(0, pinned.SelectedIndex);
+        Assert.Equal("chrome", pinned.NextPinState.PinnedSourceId);
+    }
+
+    [Fact]
+    public void SessionSelectionEngine_NonePlaying_PrefersSessionWithTitleOverGhostSession()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var candidates = new[]
+        {
+            new SessionCandidate("ghost", IsPlaying: false, HasTitle: false, IsSystemCurrent: true),
+            new SessionCandidate("spotify", IsPlaying: false, HasTitle: true, IsSystemCurrent: false)
+        };
+
+        var result = SessionSelectionEngine.Select(candidates, SessionPinState.None, t0);
+        Assert.Equal(1, result.SelectedIndex);
+        Assert.Null(result.NextPinState.PinnedSourceId);
+    }
+
+    [Fact]
+    public void SessionSelectionEngine_PinnedSessionStartsPlayingThenPauses_UpdatesWasPlayingAndYields()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 27, 18, 0, 0, TimeSpan.Zero);
+        var initialPin = new SessionPinState("chrome", PinnedWasPlaying: false, PinnedAtUtc: t0);
+
+        // Step 1: User hits Play on Chrome while Spotify is playing -> PinnedWasPlaying flips to true
+        var bothPlaying = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: true, HasTitle: true, IsSystemCurrent: true),
+            new SessionCandidate("spotify", IsPlaying: true, HasTitle: true, IsSystemCurrent: false)
+        };
+        var step1 = SessionSelectionEngine.Select(bothPlaying, initialPin, t0 + TimeSpan.FromSeconds(1));
+        Assert.Equal(0, step1.SelectedIndex);
+        Assert.True(step1.NextPinState.PinnedWasPlaying);
+
+        // Step 2: 1 second later user pauses Chrome -> immediately yields back to Spotify (no 6s wait!)
+        var chromePaused = new[]
+        {
+            new SessionCandidate("chrome", IsPlaying: false, HasTitle: true, IsSystemCurrent: true),
+            new SessionCandidate("spotify", IsPlaying: true, HasTitle: true, IsSystemCurrent: false)
+        };
+        var step2 = SessionSelectionEngine.Select(chromePaused, step1.NextPinState, t0 + TimeSpan.FromSeconds(2));
+        Assert.Equal(1, step2.SelectedIndex);
+        Assert.Null(step2.NextPinState.PinnedSourceId);
+    }
 }

@@ -11,12 +11,13 @@ public sealed class MediaService : IDisposable
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly HashSet<string> _seenAppNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<GlobalSystemMediaTransportControlsSession> _monitoredSessions = new();
     private readonly SeekReconciliationGuard _seekGuard = new();
     private HashSet<string> _ignoredAppNames = new(StringComparer.OrdinalIgnoreCase);
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _activeSession;
-    private string? _pinnedSessionId;
+    private SessionPinState _pinState = SessionPinState.None;
     private string? _lastTrackKey;
     private BitmapSource? _cachedThumbnail;
     private string? _lastTimelineTrackKey;
@@ -90,7 +91,9 @@ public sealed class MediaService : IDisposable
                 systemCurrent = null;
             }
 
-            var chosen = SelectActiveSession(sessionList, systemCurrent);
+            SyncBackgroundSessionMonitors(sessionList);
+
+            var chosen = await SelectActiveSessionAsync(sessionList, systemCurrent);
 
             if (!ReferenceEquals(chosen, _activeSession))
             {
@@ -144,7 +147,8 @@ public sealed class MediaService : IDisposable
         int nextIdx = (currentIdx + delta) % sessionList.Count;
         if (nextIdx < 0) nextIdx += sessionList.Count;
 
-        _pinnedSessionId = SafeGetSourceId(sessionList[nextIdx]);
+        var target = sessionList[nextIdx];
+        _pinState = new SessionPinState(SafeGetSourceId(target), IsPlaying(target), DateTimeOffset.UtcNow);
         _seekGuard.Clear();
         await RefreshSessionsAsync();
     }
@@ -156,7 +160,8 @@ public sealed class MediaService : IDisposable
         var sessionList = _manager.GetSessions().Where(s => !IsIgnored(s)).ToList();
         if (index >= sessionList.Count) return;
 
-        _pinnedSessionId = SafeGetSourceId(sessionList[index]);
+        var target = sessionList[index];
+        _pinState = new SessionPinState(SafeGetSourceId(target), IsPlaying(target), DateTimeOffset.UtcNow);
         _seekGuard.Clear();
         await RefreshSessionsAsync();
     }
@@ -314,40 +319,65 @@ public sealed class MediaService : IDisposable
         return _ignoredAppNames.Contains(display) || _ignoredAppNames.Contains(rawId);
     }
 
-    private GlobalSystemMediaTransportControlsSession? SelectActiveSession(
+    private async Task<GlobalSystemMediaTransportControlsSession?> SelectActiveSessionAsync(
         List<GlobalSystemMediaTransportControlsSession> sessions,
         GlobalSystemMediaTransportControlsSession? systemCurrent)
     {
         if (sessions.Count == 0)
         {
-            _pinnedSessionId = null;
+            _pinState = SessionPinState.None;
             return null;
         }
 
-        if (!string.IsNullOrEmpty(_pinnedSessionId))
+        string systemCurrentId = systemCurrent is not null ? SafeGetSourceId(systemCurrent) : string.Empty;
+        bool[] playingFlags = new bool[sessions.Count];
+        bool anyPlaying = false;
+        for (int i = 0; i < sessions.Count; i++)
         {
-            var pinned = sessions.FirstOrDefault(s =>
-                string.Equals(SafeGetSourceId(s), _pinnedSessionId, StringComparison.OrdinalIgnoreCase));
-            if (pinned is not null)
+            playingFlags[i] = IsPlaying(sessions[i]);
+            if (playingFlags[i]) anyPlaying = true;
+        }
+
+        // Only inspect titles asynchronously when nothing is playing across multiple sessions,
+        // avoiding ghost empty sessions with zero overhead during active playback.
+        bool checkTitles = !anyPlaying && sessions.Count > 1;
+        var candidates = new SessionCandidate[sessions.Count];
+        for (int i = 0; i < sessions.Count; i++)
+        {
+            var s = sessions[i];
+            string sourceId = SafeGetSourceId(s);
+            bool isSystemCurr = systemCurrent is not null
+                                && (ReferenceEquals(s, systemCurrent)
+                                    || string.Equals(sourceId, systemCurrentId, StringComparison.OrdinalIgnoreCase));
+            bool hasTitle = true;
+            if (checkTitles)
             {
-                return pinned;
+                if (ReferenceEquals(s, _activeSession))
+                {
+                    hasTitle = CurrentMedia.HasTitle;
+                }
+                else
+                {
+                    try
+                    {
+                        var props = await s.TryGetMediaPropertiesAsync();
+                        hasTitle = !string.IsNullOrWhiteSpace(props?.Title);
+                    }
+                    catch
+                    {
+                        hasTitle = false;
+                    }
+                }
             }
 
-            _pinnedSessionId = null;
+            candidates[i] = new SessionCandidate(sourceId, playingFlags[i], hasTitle, isSystemCurr);
         }
 
-        if (systemCurrent is not null && IsPlaying(systemCurrent))
-        {
-            return systemCurrent;
-        }
-
-        var playing = sessions.FirstOrDefault(IsPlaying);
-        if (playing is not null)
-        {
-            return playing;
-        }
-
-        return systemCurrent ?? sessions[0];
+        var result = SessionSelectionEngine.Select(candidates, _pinState, DateTimeOffset.UtcNow);
+        _pinState = result.NextPinState;
+        return result.SelectedIndex >= 0 && result.SelectedIndex < sessions.Count
+            ? sessions[result.SelectedIndex]
+            : null;
     }
 
     private async Task<MediaSessionInfo> ReadSessionInfoAsync(
@@ -572,6 +602,47 @@ public sealed class MediaService : IDisposable
         _activeSession = null;
     }
 
+    private void SyncBackgroundSessionMonitors(List<GlobalSystemMediaTransportControlsSession> sessions)
+    {
+        for (int i = _monitoredSessions.Count - 1; i >= 0; i--)
+        {
+            var existing = _monitoredSessions[i];
+            if (!sessions.Contains(existing))
+            {
+                try { existing.PlaybackInfoChanged -= OnBackgroundSessionPlaybackChanged; } catch { }
+                _monitoredSessions.RemoveAt(i);
+            }
+        }
+
+        foreach (var session in sessions)
+        {
+            if (!_monitoredSessions.Contains(session))
+            {
+                try
+                {
+                    session.PlaybackInfoChanged += OnBackgroundSessionPlaybackChanged;
+                    _monitoredSessions.Add(session);
+                }
+                catch { }
+            }
+        }
+    }
+
+    private void DetachAllBackgroundSessionMonitors()
+    {
+        foreach (var existing in _monitoredSessions)
+        {
+            try { existing.PlaybackInfoChanged -= OnBackgroundSessionPlaybackChanged; } catch { }
+        }
+        _monitoredSessions.Clear();
+    }
+
+    private void OnBackgroundSessionPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        if (ReferenceEquals(sender, _activeSession)) return;
+        _ = RefreshSessionsAsync();
+    }
+
     private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
         => _ = RefreshSessionsAsync();
 
@@ -591,6 +662,7 @@ public sealed class MediaService : IDisposable
         _seekReconcileCts?.Cancel();
         _seekReconcileCts?.Dispose();
 
+        DetachAllBackgroundSessionMonitors();
         DetachActiveSession();
         if (_manager is not null)
         {

@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.4.2.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.4.3.exe`** and double-click to install.
    - Self-contained (.NET 8 runtime included — no extra downloads)
    - Per-user installation (no admin UAC prompt required)
    - English & Turkish setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean uninstaller
-2. **Portable ZIP:** Download **`TaskbarBeat-2.4.2-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-2.4.3-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -31,6 +31,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 - **Acrylic Media Flyout + Detachable Floating Mini-Player**
   - Smooth slide + fade entrance from the taskbar and auto-pop on hardware Media Keys (`Play/Pause`, `Next`, `Previous`) with hover-aware auto-dismiss.
   - **Unified Fluent 2 Inline Source Switcher** — Switch between 2–3 open players with a compact segmented control (`[● Spotify | Chrome]`) right in the header (click the active tab to focus that app; `< 1/N >` fallback for 4+ players).
+  - **Smart Auto-Switch Session Engine** — Pausing a pinned player (e.g., YouTube in Chrome) immediately yields back to actively playing background apps (e.g., Spotify), while honoring a brief manual pin hold when inspecting a paused app.
   - Includes **Sleep Timer** (`15 / 30 / 45 / 60 min` auto-pause with live countdown), **Copy Track Info**, **Album Art Hover Zoom**, **Shuffle**, **Repeat (Off / All / One)**, seekable timeline (`-10s / +10s`), and **Master / Per-App Volume slider & Mute**.
   - Click the top-right **Pin / Unpin** button to pop it out into a draggable, always-on-top **Floating Mini-Player** anywhere across your monitors (with saved position and configurable opacity).
 - **"Now Playing" Track Change Toast** — Focus-safe Acrylic notification sliding in whenever a new track starts (6 screen positions + custom duration + live preview).
@@ -74,9 +75,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 2.4.2
+.\scripts\publish.ps1 -Version 2.4.3
 ```
-Outputs `publish/release/TaskbarBeat-Setup-2.4.2.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.4.2-win-x64-portable.zip`.
+Outputs `publish/release/TaskbarBeat-Setup-2.4.3.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.4.3-win-x64-portable.zip`.
 
 ---
 
