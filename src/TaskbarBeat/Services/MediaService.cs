@@ -1,0 +1,425 @@
+using System.IO;
+using System.Windows.Media.Imaging;
+using TaskbarBeat.Models;
+using Windows.Media.Control;
+using Windows.Storage.Streams;
+
+namespace TaskbarBeat.Services;
+
+public sealed class MediaService : IDisposable
+{
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private GlobalSystemMediaTransportControlsSession? _activeSession;
+    private string? _pinnedSessionId;
+    private string? _lastTrackKey;
+    private BitmapSource? _cachedThumbnail;
+    private bool _disposed;
+
+    public MediaSessionInfo CurrentMedia { get; private set; } = MediaSessionInfo.Empty;
+    public event EventHandler<MediaSessionInfo>? MediaChanged;
+
+    public async Task InitializeAsync()
+    {
+        if (_disposed) return;
+
+        try
+        {
+            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            _manager.SessionsChanged += OnManagerChanged;
+            _manager.CurrentSessionChanged += OnManagerChanged;
+            await RefreshSessionsAsync();
+        }
+        catch
+        {
+            Publish(MediaSessionInfo.Empty);
+        }
+    }
+
+    public async Task RefreshSessionsAsync()
+    {
+        if (_disposed || _manager is null) return;
+
+        await _refreshGate.WaitAsync();
+        try
+        {
+            var sessions = _manager.GetSessions();
+            var sessionList = sessions.ToList();
+            var chosen = SelectActiveSession(sessionList, _manager.GetCurrentSession());
+
+            if (!ReferenceEquals(chosen, _activeSession))
+            {
+                DetachActiveSession();
+                _activeSession = chosen;
+                AttachActiveSession();
+            }
+
+            if (_activeSession is null)
+            {
+                _lastTrackKey = null;
+                _cachedThumbnail = null;
+                Publish(MediaSessionInfo.Empty);
+                return;
+            }
+
+            var info = await ReadSessionInfoAsync(_activeSession, sessionList);
+            Publish(info);
+        }
+        catch
+        {
+            Publish(MediaSessionInfo.Empty);
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    public async Task SwitchSessionAsync(int delta)
+    {
+        if (_disposed || _manager is null || delta == 0) return;
+
+        var sessionList = _manager.GetSessions().ToList();
+        if (sessionList.Count <= 1) return;
+
+        int currentIdx = -1;
+        if (_activeSession is not null)
+        {
+            string activeId = SafeGetSourceId(_activeSession);
+            currentIdx = sessionList.FindIndex(s => string.Equals(SafeGetSourceId(s), activeId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (currentIdx < 0) currentIdx = 0;
+        int nextIdx = (currentIdx + delta) % sessionList.Count;
+        if (nextIdx < 0) nextIdx += sessionList.Count;
+
+        _pinnedSessionId = SafeGetSourceId(sessionList[nextIdx]);
+        await RefreshSessionsAsync();
+    }
+
+    public async Task TogglePlayPauseAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            await session.TryTogglePlayPauseAsync();
+        }
+        catch
+        {
+            // Session may have just closed
+        }
+    }
+
+    public async Task NextAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            await session.TrySkipNextAsync();
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task PreviousAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            await session.TrySkipPreviousAsync();
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task SeekAsync(TimeSpan position)
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            await session.TryChangePlaybackPositionAsync(position.Ticks);
+            await RefreshSessionsAsync();
+        }
+        catch
+        {
+        }
+    }
+
+    public bool FocusActiveApp()
+    {
+        if (!CurrentMedia.HasSession) return false;
+        return AppNameResolver.TryFocusApp(CurrentMedia.SourceAppId);
+    }
+
+    private GlobalSystemMediaTransportControlsSession? SelectActiveSession(
+        List<GlobalSystemMediaTransportControlsSession> sessions,
+        GlobalSystemMediaTransportControlsSession? systemCurrent)
+    {
+        if (sessions.Count == 0)
+        {
+            _pinnedSessionId = null;
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(_pinnedSessionId))
+        {
+            var pinned = sessions.FirstOrDefault(s =>
+                string.Equals(SafeGetSourceId(s), _pinnedSessionId, StringComparison.OrdinalIgnoreCase));
+            if (pinned is not null)
+            {
+                // If user pinned a paused app, keep it until it closes
+                return pinned;
+            }
+
+            _pinnedSessionId = null;
+        }
+
+        // Prefer actively playing system current session
+        if (systemCurrent is not null && IsPlaying(systemCurrent))
+        {
+            return systemCurrent;
+        }
+
+        // Otherwise prefer any actively playing session
+        var playing = sessions.FirstOrDefault(IsPlaying);
+        if (playing is not null)
+        {
+            return playing;
+        }
+
+        return systemCurrent ?? sessions[0];
+    }
+
+    private async Task<MediaSessionInfo> ReadSessionInfoAsync(
+        GlobalSystemMediaTransportControlsSession session,
+        List<GlobalSystemMediaTransportControlsSession> allSessions)
+    {
+        string sourceId = SafeGetSourceId(session);
+        string sourceName = AppNameResolver.GetDisplayName(sourceId);
+
+        string title = string.Empty;
+        string artist = string.Empty;
+        string album = string.Empty;
+        IRandomAccessStreamReference? thumbRef = null;
+
+        try
+        {
+            var props = await session.TryGetMediaPropertiesAsync();
+            if (props is not null)
+            {
+                title = props.Title?.Trim() ?? string.Empty;
+                artist = props.Artist?.Trim() ?? string.Empty;
+                album = props.AlbumTitle?.Trim() ?? string.Empty;
+                thumbRef = props.Thumbnail;
+            }
+        }
+        catch
+        {
+            // Some players throw transiently during track changes
+        }
+
+        bool isPlaying = false;
+        double playbackRate = 1.0;
+        bool canSeek = false;
+        bool canPrev = true;
+        bool canNext = true;
+        bool canPlayPause = true;
+
+        try
+        {
+            var playback = session.GetPlaybackInfo();
+            if (playback is not null)
+            {
+                isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                playbackRate = playback.PlaybackRate ?? 1.0;
+                if (playback.Controls is not null)
+                {
+                    canSeek = playback.Controls.IsPlaybackPositionEnabled;
+                    canPrev = playback.Controls.IsPreviousEnabled;
+                    canNext = playback.Controls.IsNextEnabled;
+                    canPlayPause = playback.Controls.IsPlayPauseToggleEnabled || playback.Controls.IsPlayEnabled || playback.Controls.IsPauseEnabled;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        TimeSpan position = TimeSpan.Zero;
+        TimeSpan startTime = TimeSpan.Zero;
+        TimeSpan endTime = TimeSpan.Zero;
+        DateTimeOffset lastUpdated = DateTimeOffset.UtcNow;
+
+        try
+        {
+            var timeline = session.GetTimelineProperties();
+            if (timeline is not null)
+            {
+                position = timeline.Position;
+                startTime = timeline.StartTime;
+                endTime = timeline.EndTime;
+                lastUpdated = timeline.LastUpdatedTime;
+            }
+        }
+        catch
+        {
+        }
+
+        string trackKey = $"{sourceId}|{title}|{artist}|{album}";
+        BitmapSource? thumbnail = _cachedThumbnail;
+        if (!string.Equals(trackKey, _lastTrackKey, StringComparison.Ordinal) || (_cachedThumbnail is null && thumbRef is not null))
+        {
+            _lastTrackKey = trackKey;
+            thumbnail = await LoadThumbnailAsync(thumbRef);
+            _cachedThumbnail = thumbnail;
+        }
+
+        var availableNames = allSessions
+            .Select(s => AppNameResolver.GetDisplayName(SafeGetSourceId(s)))
+            .ToArray();
+
+        int activeIdx = allSessions.FindIndex(s =>
+            string.Equals(SafeGetSourceId(s), sourceId, StringComparison.OrdinalIgnoreCase));
+
+        return new MediaSessionInfo(
+            HasSession: true,
+            SourceAppId: sourceId,
+            SourceDisplayName: sourceName,
+            Title: title,
+            Artist: artist,
+            AlbumTitle: album,
+            IsPlaying: isPlaying,
+            Thumbnail: thumbnail,
+            Position: position,
+            StartTime: startTime,
+            EndTime: endTime,
+            LastUpdatedTime: lastUpdated,
+            PlaybackRate: playbackRate,
+            CanSeek: canSeek && endTime > startTime,
+            CanSkipPrevious: canPrev,
+            CanSkipNext: canNext,
+            CanPlayPause: canPlayPause,
+            AvailableSources: availableNames,
+            ActiveSessionIndex: activeIdx);
+    }
+
+    private static async Task<BitmapSource?> LoadThumbnailAsync(IRandomAccessStreamReference? thumbRef)
+    {
+        if (thumbRef is null) return null;
+
+        try
+        {
+            using var stream = await thumbRef.OpenReadAsync();
+            if (stream is null || stream.Size == 0) return null;
+
+            using var netStream = stream.AsStreamForRead();
+            using var ms = new MemoryStream();
+            await netStream.CopyToAsync(ms);
+            ms.Position = 0;
+
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.DecodePixelWidth = 128;
+            image.StreamSource = ms;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string SafeGetSourceId(GlobalSystemMediaTransportControlsSession session)
+    {
+        try
+        {
+            return session.SourceAppUserModelId ?? string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool IsPlaying(GlobalSystemMediaTransportControlsSession session)
+    {
+        try
+        {
+            return session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void AttachActiveSession()
+    {
+        if (_activeSession is null) return;
+        _activeSession.MediaPropertiesChanged += OnSessionUpdated;
+        _activeSession.PlaybackInfoChanged += OnSessionUpdated;
+        _activeSession.TimelinePropertiesChanged += OnSessionUpdated;
+    }
+
+    private void DetachActiveSession()
+    {
+        if (_activeSession is null) return;
+        try
+        {
+            _activeSession.MediaPropertiesChanged -= OnSessionUpdated;
+            _activeSession.PlaybackInfoChanged -= OnSessionUpdated;
+            _activeSession.TimelinePropertiesChanged -= OnSessionUpdated;
+        }
+        catch
+        {
+        }
+        _activeSession = null;
+    }
+
+    private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
+    {
+        _ = RefreshSessionsAsync();
+    }
+
+    private void OnSessionUpdated(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        _ = RefreshSessionsAsync();
+    }
+
+    private void Publish(MediaSessionInfo info)
+    {
+        CurrentMedia = info;
+        MediaChanged?.Invoke(this, info);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        DetachActiveSession();
+        if (_manager is not null)
+        {
+            try
+            {
+                _manager.SessionsChanged -= OnManagerChanged;
+                _manager.CurrentSessionChanged -= OnManagerChanged;
+            }
+            catch
+            {
+            }
+            _manager = null;
+        }
+
+        _refreshGate.Dispose();
+    }
+}

@@ -1,0 +1,114 @@
+<Window x:Class="TaskbarBeat.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TaskbarBeat"
+        Width="440"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        FontFamily="{StaticResource UiFont}">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="680">
+        <StackPanel x:Name="RootPanel" Margin="20,16,20,18">
+            <TextBlock x:Name="HeaderTitle" Text="TaskbarBeat Ayarları" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBlock x:Name="HeaderSubtitle" Text="Değişiklikler görev çubuğunda anında uygulanır." FontSize="12" Opacity="0.75" Margin="0,0,0,14" />
+
+            <!-- Behavior Card -->
+            <Border x:Name="BehaviorCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock x:Name="SecBehavior" Text="Davranış ve Görünüm" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblControlMode" Text="Oynatma tuşları" VerticalAlignment="Center" FontSize="12.5" />
+                        <ComboBox x:Name="ControlModeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblIdleMode" Text="Medya yokken" VerticalAlignment="Center" FontSize="12.5" />
+                        <ComboBox x:Name="IdleModeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblTheme" Text="Tema" VerticalAlignment="Center" FontSize="12.5" />
+                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="180" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblLanguage" Text="Dil / Language" VerticalAlignment="Center" FontSize="12.5" />
+                        <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Position Card -->
+            <Border x:Name="PositionCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock x:Name="SecPosition" Text="Konum ve Boyut" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock x:Name="LblWidth" Text="Genişlik" FontSize="12" />
+                        <TextBlock x:Name="ValWidth" Text="248 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
+                    </Grid>
+                    <Slider x:Name="WidthSlider" Minimum="180" Maximum="380" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock x:Name="LblLeftOffset" Text="Sol kenar boşluğu" FontSize="12" />
+                        <TextBlock x:Name="ValLeftOffset" Text="12 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
+                    </Grid>
+                    <Slider x:Name="LeftOffsetSlider" Minimum="0" Maximum="400" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
+
+                    <Grid Margin="0,0,0,2">
+                        <TextBlock x:Name="LblVertOffset" Text="Dikey ince ayar" FontSize="12" />
+                        <TextBlock x:Name="ValVertOffset" Text="0 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
+                    </Grid>
+                    <Slider x:Name="VertOffsetSlider" Minimum="-8" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" />
+                </StackPanel>
+            </Border>
+
+            <!-- Toggles Card -->
+            <Border x:Name="TogglesCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock x:Name="SecOptions" Text="Seçenekler" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                    <CheckBox x:Name="ChkAlbumAccent" Content="Albüm kapağından vurgu rengi al" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                    <CheckBox x:Name="ChkProgressBar" Content="Alt ilerleme çubuğunu göster" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                    <CheckBox x:Name="ChkScrollText" Content="Uzun şarkı başlıklarını kaydır" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                    <CheckBox x:Name="ChkHideFullscreen" Content="Tam ekran uygulama/oyunlarda gizle" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                    <CheckBox x:Name="ChkAutoStart" Content="Windows ile otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                </StackPanel>
+            </Border>
+
+            <!-- Helpful tip -->
+            <Border x:Name="TipCard" CornerRadius="8" Padding="12,9" Margin="0,0,0,14">
+                <TextBlock x:Name="TipText"
+                           TextWrapping="Wrap"
+                           FontSize="11.5"
+                           Opacity="0.85"
+                           Text="İpucu: Sol alt köşeyi tamamen TaskbarBeat için kullanmak isterseniz Ayarlar > Kişiselleştirme > Görev çubuğu bölümünden Araç takımları'nı kapatabilirsiniz." />
+            </Border>
+
+            <!-- Footer buttons -->
+            <Grid>
+                <Button x:Name="ResetBtn" Content="Varsayılana Sıfırla" Padding="12,6" HorizontalAlignment="Left" Click="ResetBtn_Click" Cursor="Hand" />
+                <Button x:Name="CloseBtn" Content="Kapat" Padding="18,6" HorizontalAlignment="Right" Click="CloseBtn_Click" Cursor="Hand" />
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

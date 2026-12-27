@@ -1,0 +1,200 @@
+<Window x:Class="TaskbarBeat.Views.WidgetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TaskbarBeat"
+        Width="248"
+        Height="38"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        MouseEnter="Root_MouseEnter"
+        MouseLeave="Root_MouseLeave"
+        MouseLeftButtonUp="Root_MouseLeftButtonUp"
+        MouseDown="Root_MouseDown"
+        MouseWheel="Root_MouseWheel"
+        FontFamily="{StaticResource UiFont}">
+
+    <Window.ContextMenu>
+        <ContextMenu x:Name="WidgetContextMenu" Opened="WidgetContextMenu_Opened">
+            <MenuItem x:Name="CtxPlayPause" Header="Oynat / Duraklat" Click="CtxPlayPause_Click" />
+            <MenuItem x:Name="CtxPrev" Header="Önceki" Click="CtxPrev_Click" />
+            <MenuItem x:Name="CtxNext" Header="Sonraki" Click="CtxNext_Click" />
+            <Separator />
+            <MenuItem x:Name="CtxSwitchSource" Header="Kaynak Değiştir" Click="CtxSwitchSource_Click" />
+            <MenuItem x:Name="CtxOpenApp" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
+            <Separator />
+            <MenuItem x:Name="CtxSettings" Header="Ayarlar..." Click="CtxSettings_Click" />
+            <MenuItem x:Name="CtxExit" Header="Çıkış" Click="CtxExit_Click" />
+        </ContextMenu>
+    </Window.ContextMenu>
+
+    <Border x:Name="RootBorder"
+            CornerRadius="8"
+            BorderThickness="1"
+            ClipToBounds="True"
+            Opacity="0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Main Content -->
+            <Grid Grid.Row="0" Margin="5,0,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="AlwaysControlsColumn" Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Album Art + Mini Equalizer -->
+                <Grid Grid.Column="0"
+                      Width="28"
+                      Height="28"
+                      VerticalAlignment="Center"
+                      Margin="0,0,8,0">
+                    <Border x:Name="ArtBorder"
+                            CornerRadius="5"
+                            ClipToBounds="True">
+                        <Grid>
+                            <TextBlock x:Name="ArtFallbackIcon"
+                                       Text="&#xE8D6;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                            <Image x:Name="ArtImage"
+                                   Stretch="UniformToFill"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Mini 3-bar playing badge on bottom-right corner of cover -->
+                    <Border x:Name="EqBadge"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Width="13"
+                            Height="11"
+                            CornerRadius="3"
+                            Margin="0,0,-1,-1"
+                            Background="#CC121214"
+                            Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Margin="0,0,0,2">
+                            <Rectangle x:Name="EqBar1" Width="2" Height="6" RadiusX="1" RadiusY="1" Margin="0,0,1,0" VerticalAlignment="Bottom" />
+                            <Rectangle x:Name="EqBar2" Width="2" Height="4" RadiusX="1" RadiusY="1" Margin="0,0,1,0" VerticalAlignment="Bottom" />
+                            <Rectangle x:Name="EqBar3" Width="2" Height="7" RadiusX="1" RadiusY="1" VerticalAlignment="Bottom" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Track Title & Artist (with smooth marquee overflow support) -->
+                <Grid Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Canvas x:Name="TitleClip" Grid.Row="0" Height="16" ClipToBounds="True">
+                        <TextBlock x:Name="TitleText"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Text=""
+                                   VerticalAlignment="Center">
+                            <TextBlock.RenderTransform>
+                                <TranslateTransform x:Name="TitleTranslate" X="0" />
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
+                    </Canvas>
+
+                    <Canvas x:Name="ArtistClip" Grid.Row="1" Height="13" ClipToBounds="True" Margin="0,-1,0,0">
+                        <TextBlock x:Name="ArtistText"
+                                   FontSize="10"
+                                   FontWeight="Normal"
+                                   Text="">
+                            <TextBlock.RenderTransform>
+                                <TranslateTransform x:Name="ArtistTranslate" X="0" />
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
+                    </Canvas>
+                </Grid>
+
+                <!-- Always-Visible Controls Column -->
+                <StackPanel x:Name="AlwaysControlsPanel"
+                            Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="6,0,0,0"
+                            Visibility="Collapsed">
+                    <Button x:Name="AlwaysPrevBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Width="20" Height="22"
+                            Click="PrevBtn_Click">
+                        <TextBlock Text="&#xE892;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                    </Button>
+                    <Button x:Name="AlwaysPlayPauseBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Width="22" Height="22"
+                            Click="PlayPauseBtn_Click">
+                        <TextBlock x:Name="AlwaysPlayPauseGlyph" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11" />
+                    </Button>
+                    <Button x:Name="AlwaysNextBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Width="20" Height="22"
+                            Click="NextBtn_Click">
+                        <TextBlock Text="&#xE893;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Hover Controls Overlay (OnHover mode) -->
+            <Border x:Name="HoverControlsOverlay"
+                    Grid.Row="0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Stretch"
+                    Padding="18,0,6,0"
+                    Opacity="0"
+                    IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="HoverPrevBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Click="PrevBtn_Click">
+                        <TextBlock Text="&#xE892;" FontFamily="{StaticResource IconFont}" FontSize="10.5" />
+                    </Button>
+                    <Button x:Name="HoverPlayPauseBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Click="PlayPauseBtn_Click">
+                        <TextBlock x:Name="HoverPlayPauseGlyph" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11.5" />
+                    </Button>
+                    <Button x:Name="HoverNextBtn"
+                            Style="{StaticResource WidgetIconButton}"
+                            Click="NextBtn_Click">
+                        <TextBlock Text="&#xE893;" FontFamily="{StaticResource IconFont}" FontSize="10.5" />
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Slim Bottom Progress Bar -->
+            <Grid x:Name="ProgressHost"
+                  Grid.Row="1"
+                  Height="2.5"
+                  Margin="6,0,6,1"
+                  Visibility="Collapsed">
+                <Border x:Name="ProgressTrack"
+                        CornerRadius="1.25"
+                        HorizontalAlignment="Stretch" />
+                <Border x:Name="ProgressFill"
+                        CornerRadius="1.25"
+                        HorizontalAlignment="Left"
+                        Width="0" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

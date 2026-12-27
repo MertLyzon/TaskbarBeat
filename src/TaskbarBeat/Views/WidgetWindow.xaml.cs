@@ -1,0 +1,555 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using TaskbarBeat.Interop;
+using TaskbarBeat.Models;
+using TaskbarBeat.Services;
+
+namespace TaskbarBeat.Views;
+
+public partial class WidgetWindow : Window
+{
+    private readonly MediaService _mediaService;
+    private readonly SettingsService _settingsService;
+    private readonly ThemeService _themeService;
+    private readonly TaskbarTracker _taskbarTracker;
+    private readonly FlyoutWindow _flyoutWindow;
+    private readonly Action _openSettings;
+    private readonly Action _exitApp;
+    private readonly DispatcherTimer _progressTimer;
+
+    private IntPtr _hwnd;
+    private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
+    private WidgetPalette _currentPalette;
+    private bool _isHovered;
+    private bool _isManuallyHidden;
+    private bool _shouldBeVisible;
+    private string _lastMarqueeKey = string.Empty;
+    private Storyboard? _eqStoryboard;
+    private Storyboard? _titleMarquee;
+    private Storyboard? _artistMarquee;
+
+    public WidgetWindow(
+        MediaService mediaService,
+        SettingsService settingsService,
+        ThemeService themeService,
+        TaskbarTracker taskbarTracker,
+        FlyoutWindow flyoutWindow,
+        Action openSettings,
+        Action exitApp)
+    {
+        InitializeComponent();
+
+        _mediaService = mediaService;
+        _settingsService = settingsService;
+        _themeService = themeService;
+        _taskbarTracker = taskbarTracker;
+        _flyoutWindow = flyoutWindow;
+        _openSettings = openSettings;
+        _exitApp = exitApp;
+
+        _currentPalette = WidgetPalette.Create(
+            _themeService.ResolveIsDark(_settingsService.Current.Theme),
+            ColorExtractor.DefaultDarkAccent);
+
+        _progressTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        _progressTimer.Tick += (_, _) => UpdateProgressBar();
+
+        SourceInitialized += OnSourceInitialized;
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+
+        _mediaService.MediaChanged += OnMediaChanged;
+        _settingsService.SettingsChanged += OnSettingsChanged;
+        _themeService.ThemeChanged += OnThemeChanged;
+        _taskbarTracker.PlacementUpdated += OnPlacementUpdated;
+    }
+
+    public void SetManuallyHidden(bool hidden)
+    {
+        _isManuallyHidden = hidden;
+        UpdateVisibilityAndPlacement();
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _hwnd = new WindowInteropHelper(this).Handle;
+        NativeMethods.AddExtendedStyle(
+            _hwnd,
+            NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOPMOST);
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        BuildEqualizerAnimation();
+        ApplyPaletteAndControls();
+        UpdateMediaUi(_mediaService.CurrentMedia);
+        UpdateVisibilityAndPlacement();
+        _progressTimer.Start();
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        _progressTimer.Stop();
+        _eqStoryboard?.Stop();
+        StopMarquee();
+        _mediaService.MediaChanged -= OnMediaChanged;
+        _settingsService.SettingsChanged -= OnSettingsChanged;
+        _themeService.ThemeChanged -= OnThemeChanged;
+        _taskbarTracker.PlacementUpdated -= OnPlacementUpdated;
+    }
+
+    private void OnMediaChanged(object? sender, MediaSessionInfo info)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _currentMedia = info;
+            UpdateMediaUi(info);
+            UpdateVisibilityAndPlacement();
+        });
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings settings)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _lastMarqueeKey = string.Empty;
+            ApplyPaletteAndControls();
+            UpdateMediaUi(_currentMedia);
+            UpdateVisibilityAndPlacement();
+        });
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(ApplyPaletteAndControls);
+    }
+
+    private void OnPlacementUpdated(object? sender, TaskbarPlacement _)
+    {
+        Dispatcher.BeginInvoke(UpdateVisibilityAndPlacement);
+    }
+
+    private void UpdateMediaUi(MediaSessionInfo info)
+    {
+        var settings = _settingsService.Current;
+        bool tr = settings.Language == AppLanguage.Turkish;
+
+        ApplyPaletteAndControls();
+
+        if (!info.HasSession || (!info.HasTitle && settings.IdleMode == IdleBehavior.ShowPlaceholder))
+        {
+            TitleText.Text = tr ? "Medya yok" : "No media";
+            ArtistText.Text = tr ? "Oynatıcı bekleniyor" : "Waiting for player";
+            ArtImage.Source = null;
+            ArtFallbackIcon.Visibility = Visibility.Visible;
+            EqBadge.Visibility = Visibility.Collapsed;
+            _eqStoryboard?.Stop();
+            UpdateProgressBar();
+            return;
+        }
+
+        TitleText.Text = info.HasTitle ? info.Title : info.SourceDisplayName;
+        ArtistText.Text = !string.IsNullOrWhiteSpace(info.Artist)
+            ? info.Artist
+            : info.SourceDisplayName;
+
+        ArtImage.Source = info.Thumbnail;
+        ArtFallbackIcon.Visibility = info.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+
+        string playGlyph = info.IsPlaying ? "\uE769" : "\uE768";
+        HoverPlayPauseGlyph.Text = playGlyph;
+        AlwaysPlayPauseGlyph.Text = playGlyph;
+
+        HoverPrevBtn.IsEnabled = info.CanSkipPrevious;
+        AlwaysPrevBtn.IsEnabled = info.CanSkipPrevious;
+        HoverNextBtn.IsEnabled = info.CanSkipNext;
+        AlwaysNextBtn.IsEnabled = info.CanSkipNext;
+        HoverPlayPauseBtn.IsEnabled = info.CanPlayPause;
+        AlwaysPlayPauseBtn.IsEnabled = info.CanPlayPause;
+
+        if (info.IsPlaying)
+        {
+            EqBadge.Visibility = Visibility.Visible;
+            _eqStoryboard?.Begin(this, isControllable: true);
+        }
+        else
+        {
+            EqBadge.Visibility = Visibility.Collapsed;
+            _eqStoryboard?.Stop(this);
+        }
+
+        UpdateProgressBar();
+
+        string key = $"{TitleText.Text}|{ArtistText.Text}|{settings.WidgetWidth}|{settings.ControlMode}|{settings.ScrollLongText}";
+        if (!string.Equals(key, _lastMarqueeKey, StringComparison.Ordinal))
+        {
+            _lastMarqueeKey = key;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
+        }
+    }
+
+    private void ApplyPaletteAndControls()
+    {
+        var settings = _settingsService.Current;
+        bool isDark = _themeService.ResolveIsDark(settings.Theme);
+
+        Color accent = isDark ? ColorExtractor.DefaultDarkAccent : ColorExtractor.DefaultLightAccent;
+        if (settings.UseAlbumAccentColor && _currentMedia.Thumbnail is { } thumb)
+        {
+            accent = ColorExtractor.ExtractAccentColor(thumb, isDark);
+        }
+
+        _currentPalette = WidgetPalette.Create(isDark, accent);
+
+        RootBorder.Background = _isHovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
+        RootBorder.BorderBrush = _isHovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
+
+        TitleText.Foreground = _currentPalette.PrimaryTextBrush;
+        ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
+        ArtBorder.Background = _currentPalette.ArtFallbackBrush;
+        ArtFallbackIcon.Foreground = _currentPalette.SecondaryTextBrush;
+
+        EqBar1.Fill = _currentPalette.AccentBrush;
+        EqBar2.Fill = _currentPalette.AccentBrush;
+        EqBar3.Fill = _currentPalette.AccentBrush;
+
+        ProgressTrack.Background = _currentPalette.ProgressTrackBrush;
+        ProgressFill.Background = _currentPalette.AccentBrush;
+
+        // Smooth horizontal gradient behind hover buttons so they read cleanly over song titles
+        var grad = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5)
+        };
+        Color backdrop = _currentPalette.ControlsBackdropBrush.Color;
+        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, backdrop.R, backdrop.G, backdrop.B), 0.0));
+        grad.GradientStops.Add(new GradientStop(backdrop, 0.24));
+        grad.GradientStops.Add(new GradientStop(backdrop, 1.0));
+        grad.Freeze();
+        HoverControlsOverlay.Background = grad;
+
+        ApplyButtonTheme(HoverPrevBtn);
+        ApplyButtonTheme(HoverPlayPauseBtn);
+        ApplyButtonTheme(HoverNextBtn);
+        ApplyButtonTheme(AlwaysPrevBtn);
+        ApplyButtonTheme(AlwaysPlayPauseBtn);
+        ApplyButtonTheme(AlwaysNextBtn);
+
+        bool showAlways = settings.ControlMode == ControlDisplayMode.AlwaysVisible && _currentMedia.HasSession;
+        AlwaysControlsPanel.Visibility = showAlways ? Visibility.Visible : Visibility.Collapsed;
+
+        if (settings.ControlMode != ControlDisplayMode.OnHover || !_currentMedia.HasSession)
+        {
+            HoverControlsOverlay.Opacity = 0;
+            HoverControlsOverlay.IsHitTestVisible = false;
+        }
+        else if (_isHovered)
+        {
+            HoverControlsOverlay.Opacity = 1;
+            HoverControlsOverlay.IsHitTestVisible = true;
+        }
+
+        _flyoutWindow.ApplyPalette(_currentPalette);
+    }
+
+    private void ApplyButtonTheme(Button btn)
+    {
+        btn.Foreground = _currentPalette.PrimaryTextBrush;
+        btn.Tag = _currentPalette.ControlHoverBrush;
+    }
+
+    private void UpdateProgressBar()
+    {
+        var settings = _settingsService.Current;
+        if (!settings.ShowProgressBar || !_currentMedia.HasSession)
+        {
+            ProgressHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var snapshot = TimelineCalculator.Compute(
+            _currentMedia.Position,
+            _currentMedia.StartTime,
+            _currentMedia.EndTime,
+            _currentMedia.LastUpdatedTime,
+            _currentMedia.IsPlaying,
+            _currentMedia.PlaybackRate,
+            DateTimeOffset.UtcNow);
+
+        if (!snapshot.HasValidTimeline)
+        {
+            ProgressHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ProgressHost.Visibility = Visibility.Visible;
+        double trackWidth = ProgressHost.ActualWidth;
+        if (trackWidth > 0)
+        {
+            ProgressFill.Width = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
+        }
+    }
+
+    private void UpdateVisibilityAndPlacement()
+    {
+        var settings = _settingsService.Current;
+        var placement = _taskbarTracker.ComputePlacement(settings);
+
+        bool mediaAllowsShow = settings.IdleMode switch
+        {
+            IdleBehavior.AutoHide => _currentMedia.HasSession && _currentMedia.IsPlaying,
+            IdleBehavior.ShowPaused => _currentMedia.HasSession && _currentMedia.HasTitle,
+            IdleBehavior.ShowPlaceholder => true,
+            _ => _currentMedia.HasSession && _currentMedia.IsPlaying
+        };
+
+        bool visible = !_isManuallyHidden
+                       && mediaAllowsShow
+                       && !placement.IsTaskbarHidden
+                       && !placement.IsFullscreenOccluded;
+
+        if (visible)
+        {
+            if (Visibility != Visibility.Visible)
+            {
+                Visibility = Visibility.Visible;
+            }
+
+            TaskbarTracker.ApplyPlacement(_hwnd, placement);
+
+            if (!_shouldBeVisible)
+            {
+                _shouldBeVisible = true;
+                AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
+            }
+        }
+        else if (_shouldBeVisible || RootBorder.Opacity > 0.01)
+        {
+            _shouldBeVisible = false;
+            _flyoutWindow.HideFlyout();
+            AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
+        }
+    }
+
+    private void AnimateRootOpacity(double target, int durationMs, bool collapseWhenDone)
+    {
+        var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(durationMs))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+        };
+
+        if (collapseWhenDone)
+        {
+            anim.Completed += (_, _) =>
+            {
+                if (!_shouldBeVisible)
+                {
+                    Visibility = Visibility.Collapsed;
+                }
+            };
+        }
+
+        RootBorder.BeginAnimation(OpacityProperty, anim);
+    }
+
+    private void BuildEqualizerAnimation()
+    {
+        _eqStoryboard = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
+        AddEqBarAnimation(EqBar1, 3, 9, 420, 0);
+        AddEqBarAnimation(EqBar2, 8, 3, 520, 120);
+        AddEqBarAnimation(EqBar3, 4, 9, 460, 220);
+    }
+
+    private void AddEqBarAnimation(FrameworkElement bar, double from, double to, int ms, int beginMs)
+    {
+        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms))
+        {
+            AutoReverse = true,
+            BeginTime = TimeSpan.FromMilliseconds(beginMs),
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        Storyboard.SetTarget(anim, bar);
+        Storyboard.SetTargetProperty(anim, new PropertyPath(HeightProperty));
+        _eqStoryboard!.Children.Add(anim);
+    }
+
+    private void ScheduleMarqueeIfNeeded()
+    {
+        StopMarquee();
+
+        if (!_settingsService.Current.ScrollLongText) return;
+
+        TitleText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        ArtistText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+
+        double titleContainer = TitleClip.ActualWidth;
+        if (titleContainer > 10 && TitleText.DesiredSize.Width > titleContainer + 2)
+        {
+            double overflow = TitleText.DesiredSize.Width - titleContainer + 8;
+            _titleMarquee = CreateMarqueeStoryboard(TitleTranslate, overflow);
+            _titleMarquee.Begin(this, isControllable: true);
+        }
+
+        double artistContainer = ArtistClip.ActualWidth;
+        if (artistContainer > 10 && ArtistText.DesiredSize.Width > artistContainer + 2)
+        {
+            double overflow = ArtistText.DesiredSize.Width - artistContainer + 8;
+            _artistMarquee = CreateMarqueeStoryboard(ArtistTranslate, overflow);
+            _artistMarquee.Begin(this, isControllable: true);
+        }
+    }
+
+    private static Storyboard CreateMarqueeStoryboard(TranslateTransform target, double overflowPx)
+    {
+        double travelSeconds = Math.Clamp(overflowPx / 26.0, 2.5, 8.0);
+        double pauseStart = 2.0;
+        double pauseEnd = 1.6;
+        double returnSeconds = 1.2;
+
+        var anim = new DoubleAnimationUsingKeyFrames
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(pauseStart))));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-overflowPx, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(pauseStart + travelSeconds))));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-overflowPx, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(pauseStart + travelSeconds + pauseEnd))));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(pauseStart + travelSeconds + pauseEnd + returnSeconds))));
+
+        var sb = new Storyboard();
+        Storyboard.SetTarget(anim, target);
+        Storyboard.SetTargetProperty(anim, new PropertyPath(TranslateTransform.XProperty));
+        sb.Children.Add(anim);
+        return sb;
+    }
+
+    private void StopMarquee()
+    {
+        _titleMarquee?.Stop(this);
+        _artistMarquee?.Stop(this);
+        TitleTranslate.X = 0;
+        ArtistTranslate.X = 0;
+    }
+
+    private void Root_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _isHovered = true;
+        RootBorder.Background = _currentPalette.HoverSurfaceBrush;
+        RootBorder.BorderBrush = _currentPalette.HoverBorderBrush;
+
+        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover && _currentMedia.HasSession)
+        {
+            HoverControlsOverlay.IsHitTestVisible = true;
+            var anim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140));
+            HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+        }
+    }
+
+    private void Root_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _isHovered = false;
+        RootBorder.Background = _currentPalette.SurfaceBrush;
+        RootBorder.BorderBrush = _currentPalette.BorderBrush;
+
+        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover)
+        {
+            HoverControlsOverlay.IsHitTestVisible = false;
+            var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160));
+            HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+        }
+    }
+
+    private void Root_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+
+        var anchor = _taskbarTracker.GetFlyoutAnchorDipRect();
+        _flyoutWindow.ToggleAt(anchor, _currentPalette);
+    }
+
+    private async void Root_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            e.Handled = true;
+            await _mediaService.TogglePlayPauseAsync();
+        }
+    }
+
+    private async void Root_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (_currentMedia.SessionCount > 1)
+        {
+            e.Handled = true;
+            await _mediaService.SwitchSessionAsync(e.Delta > 0 ? -1 : 1);
+        }
+    }
+
+    private static bool IsInsideButton(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is Button) return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+
+        return false;
+    }
+
+    private async void PrevBtn_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        await _mediaService.PreviousAsync();
+    }
+
+    private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        await _mediaService.TogglePlayPauseAsync();
+    }
+
+    private async void NextBtn_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        await _mediaService.NextAsync();
+    }
+
+    private void WidgetContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        CtxPlayPause.Header = _currentMedia.IsPlaying
+            ? (tr ? "Duraklat" : "Pause")
+            : (tr ? "Oynat" : "Play");
+        CtxPlayPause.IsEnabled = _currentMedia.HasSession;
+        CtxPrev.Header = tr ? "Önceki" : "Previous";
+        CtxPrev.IsEnabled = _currentMedia.HasSession && _currentMedia.CanSkipPrevious;
+        CtxNext.Header = tr ? "Sonraki" : "Next";
+        CtxNext.IsEnabled = _currentMedia.HasSession && _currentMedia.CanSkipNext;
+        CtxSwitchSource.Header = tr
+            ? $"Kaynak Değiştir ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})"
+            : $"Switch Source ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})";
+        CtxSwitchSource.Visibility = _currentMedia.SessionCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        CtxOpenApp.Header = _currentMedia.HasSession
+            ? (tr ? $"{_currentMedia.SourceDisplayName} Uygulamasını Aç" : $"Open {_currentMedia.SourceDisplayName}")
+            : (tr ? "Uygulamayı Aç" : "Open App");
+        CtxOpenApp.IsEnabled = _currentMedia.HasSession;
+        CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
+        CtxExit.Header = tr ? "Çıkış" : "Exit";
+    }
+
+    private async void CtxPlayPause_Click(object sender, RoutedEventArgs e) => await _mediaService.TogglePlayPauseAsync();
+    private async void CtxPrev_Click(object sender, RoutedEventArgs e) => await _mediaService.PreviousAsync();
+    private async void CtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
+    private async void CtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
+    private void CtxOpenApp_Click(object sender, RoutedEventArgs e) => _mediaService.FocusActiveApp();
+    private void CtxSettings_Click(object sender, RoutedEventArgs e) => _openSettings();
+    private void CtxExit_Click(object sender, RoutedEventArgs e) => _exitApp();
+}

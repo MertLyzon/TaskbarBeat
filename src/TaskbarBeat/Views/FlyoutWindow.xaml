@@ -1,0 +1,291 @@
+<Window x:Class="TaskbarBeat.Views.FlyoutWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="TaskbarBeat Flyout"
+        Width="316"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        KeyDown="Window_KeyDown"
+        FontFamily="{StaticResource UiFont}">
+
+    <Window.Resources>
+        <!-- Minimal Windows 11-style seek slider -->
+        <Style x:Key="SeekThumbStyle" TargetType="Thumb">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="ThumbOuter"
+                                Width="12" Height="12"
+                                CornerRadius="6"
+                                Background="{Binding Tag, RelativeSource={RelativeSource AncestorType=Slider}}"
+                                BorderBrush="#FFFFFFFF"
+                                BorderThickness="1.5" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbOuter" Property="RenderTransformOrigin" Value="0.5,0.5" />
+                                <Setter TargetName="ThumbOuter" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.15" ScaleY="1.15" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SeekSliderStyle" TargetType="Slider">
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid VerticalAlignment="Center">
+                            <Border Height="4"
+                                    CornerRadius="2"
+                                    Background="{TemplateBinding Background}"
+                                    VerticalAlignment="Center" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.DecreaseLarge}">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Height="4"
+                                                        CornerRadius="2"
+                                                        Background="{Binding Tag, RelativeSource={RelativeSource AncestorType=Slider}}"
+                                                        VerticalAlignment="Center" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="{x:Static Slider.IncreaseLarge}">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="Transparent" Height="16" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource SeekThumbStyle}" />
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="8">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Opacity="0.38" Color="#000000" />
+        </Border.Effect>
+
+        <Border x:Name="CardBorder"
+                CornerRadius="12"
+                BorderThickness="1"
+                ClipToBounds="True">
+            <Grid>
+                <!-- Soft ambient radial tint from album cover -->
+                <Border x:Name="AmbientTint" IsHitTestVisible="False" />
+
+                <StackPanel Margin="14,12,14,14">
+                    <!-- Top row: Source badge + switcher + quick actions -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="SourceBadge"
+                                    CornerRadius="6"
+                                    Padding="8,3"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="OpenApp_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse x:Name="SourceDot" Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SourceText" FontSize="11" FontWeight="SemiBold" Text="Spotify" />
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel x:Name="SourceSwitcher"
+                                        Orientation="Horizontal"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                <Button x:Name="SwitchPrevBtn"
+                                        Style="{StaticResource FlyoutIconButton}"
+                                        Width="22" Height="22"
+                                        Click="SwitchPrev_Click">
+                                    <TextBlock Text="&#xE76B;" FontFamily="{StaticResource IconFont}" FontSize="9" />
+                                </Button>
+                                <TextBlock x:Name="SwitchCountText"
+                                           FontSize="10.5"
+                                           VerticalAlignment="Center"
+                                           Margin="3,0"
+                                           Text="1/2" />
+                                <Button x:Name="SwitchNextBtn"
+                                        Style="{StaticResource FlyoutIconButton}"
+                                        Width="22" Height="22"
+                                        Click="SwitchNext_Click">
+                                    <TextBlock Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="9" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <Button x:Name="OpenAppBtn"
+                                    Style="{StaticResource FlyoutIconButton}"
+                                    Width="26" Height="26"
+                                    Margin="0,0,2,0"
+                                    Click="OpenApp_Click">
+                                <TextBlock Text="&#xE8A7;" FontFamily="{StaticResource IconFont}" FontSize="12" />
+                            </Button>
+                            <Button x:Name="SettingsBtn"
+                                    Style="{StaticResource FlyoutIconButton}"
+                                    Width="26" Height="26"
+                                    Click="Settings_Click">
+                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" FontSize="12.5" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Main track info row -->
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border x:Name="CoverBorder"
+                                Grid.Column="0"
+                                Width="64" Height="64"
+                                CornerRadius="8"
+                                ClipToBounds="True"
+                                Margin="0,0,12,0">
+                            <Grid>
+                                <TextBlock x:Name="CoverFallbackIcon"
+                                           Text="&#xE8D6;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="24"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                                <Image x:Name="CoverImage"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="FlyoutTitleText"
+                                       FontSize="14"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="Medya yok" />
+                            <TextBlock x:Name="FlyoutArtistText"
+                                       FontSize="12"
+                                       Margin="0,2,0,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="" />
+                            <TextBlock x:Name="FlyoutAlbumText"
+                                       FontSize="10.5"
+                                       Margin="0,2,0,0"
+                                       Opacity="0.72"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Seekable Timeline -->
+                    <StackPanel x:Name="TimelinePanel" Margin="0,0,0,10">
+                        <Slider x:Name="SeekSlider"
+                                Style="{StaticResource SeekSliderStyle}"
+                                Minimum="0"
+                                Maximum="1"
+                                Value="0"
+                                PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown"
+                                PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp"
+                                ValueChanged="SeekSlider_ValueChanged" />
+                        <Grid Margin="1,-2,1,0">
+                            <TextBlock x:Name="ElapsedText" FontSize="10.5" HorizontalAlignment="Left" Text="0:00" />
+                            <TextBlock x:Name="DurationText" FontSize="10.5" HorizontalAlignment="Right" Text="0:00" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Playback Controls -->
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Margin="0,2,0,0">
+                        <Button x:Name="PrevBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="38" Height="38"
+                                Margin="0,0,14,0"
+                                Click="PrevBtn_Click">
+                            <TextBlock Text="&#xE892;" FontFamily="{StaticResource IconFont}" FontSize="15" />
+                        </Button>
+
+                        <Button x:Name="PlayPauseBtn"
+                                Width="46" Height="46"
+                                Cursor="Hand"
+                                Focusable="False"
+                                Click="PlayPauseBtn_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Circle"
+                                            Background="{TemplateBinding Background}"
+                                            CornerRadius="23">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Circle" Property="Opacity" Value="0.88" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Circle" Property="RenderTransformOrigin" Value="0.5,0.5" />
+                                            <Setter TargetName="Circle" Property="RenderTransform">
+                                                <Setter.Value>
+                                                    <ScaleTransform ScaleX="0.94" ScaleY="0.94" />
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.4" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <TextBlock x:Name="PlayPauseGlyph"
+                                       Text="&#xE768;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="16"
+                                       Foreground="#FFFFFF"
+                                       Margin="1,0,0,0" />
+                        </Button>
+
+                        <Button x:Name="NextBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="38" Height="38"
+                                Margin="14,0,0,0"
+                                Click="NextBtn_Click">
+                            <TextBlock Text="&#xE893;" FontFamily="{StaticResource IconFont}" FontSize="15" />
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Border>
+</Window>
