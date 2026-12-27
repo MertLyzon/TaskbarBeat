@@ -36,6 +36,8 @@ public partial class WidgetWindow : Window
     private WidgetPalette _currentPalette;
     private string? _cachedAccentTrackKey;
     private Color? _cachedAccentColor;
+    private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
+    private string _lastLyricLine = string.Empty;
     private DateTime _lastPlayingUtc = DateTime.MinValue;
     private bool _isHovered;
     private bool _isManuallyHidden;
@@ -119,6 +121,13 @@ public partial class WidgetWindow : Window
         _settingsPreviewActive = active;
         UpdateMediaUi(_currentMedia);
         UpdateVisibilityAndPlacement(forceTopmostPulse: active);
+    }
+
+    public void SetLyrics(IReadOnlyList<LyricLine> lines)
+    {
+        _syncedLyrics = lines ?? Array.Empty<LyricLine>();
+        _lastLyricLine = string.Empty;
+        UpdateMediaUi(_currentMedia);
     }
 
     public void RefreshNow()
@@ -223,10 +232,36 @@ public partial class WidgetWindow : Window
             return;
         }
 
-        TitleText.Text = info.HasTitle ? info.Title : info.SourceDisplayName;
-        ArtistText.Text = !string.IsNullOrWhiteSpace(info.Artist)
-            ? info.Artist
-            : info.SourceDisplayName;
+        if (settings.WidgetLayout == WidgetLayoutStyle.CompactSingleLine)
+        {
+            string combined = string.IsNullOrWhiteSpace(info.Artist)
+                ? (info.HasTitle ? info.Title : info.SourceDisplayName)
+                : $"{info.Title} • {info.Artist}";
+            TitleText.Text = combined;
+            ArtistClip.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            TitleText.Text = info.HasTitle ? info.Title : info.SourceDisplayName;
+            ArtistClip.Visibility = Visibility.Visible;
+            ArtistText.Text = !string.IsNullOrWhiteSpace(info.Artist)
+                ? info.Artist
+                : info.SourceDisplayName;
+
+            if (settings.ShowLyricsOnTaskbar && info.IsPlaying && _syncedLyrics.Count > 0)
+            {
+                var snap = TimelineCalculator.Compute(
+                    info.Position, info.StartTime, info.EndTime, info.LastUpdatedTime, info.IsPlaying, info.PlaybackRate, DateTimeOffset.UtcNow);
+                var lw = LrcParser.GetWindowAt(_syncedLyrics, snap.Elapsed);
+                if (!string.IsNullOrWhiteSpace(lw.CurrentLine))
+                {
+                    ArtistText.Text = lw.CurrentLine;
+                }
+            }
+        }
+
+        bool isArtOnly = settings.WidgetLayout == WidgetLayoutStyle.ArtOnly;
+        TextColumnGrid.Visibility = isArtOnly ? Visibility.Collapsed : Visibility.Visible;
 
         ArtImage.Source = info.Thumbnail;
         ArtFallbackIcon.Visibility = info.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
@@ -335,8 +370,7 @@ public partial class WidgetWindow : Window
 
         _currentPalette = WidgetPalette.Create(isDark, accent);
 
-        RootBorder.Background = _isHovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
-        RootBorder.BorderBrush = _isHovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
+        ApplySurfaceStyle(settings, isDark, hovered: _isHovered);
 
         var wash = new RadialGradientBrush
         {
@@ -345,7 +379,10 @@ public partial class WidgetWindow : Window
             RadiusX = 0.55,
             RadiusY = 1.2
         };
-        wash.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0x26 : (byte)0x1C, accent.R, accent.G, accent.B), 0));
+        byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !_isHovered
+            ? (byte)0x00
+            : (isDark ? (byte)0x26 : (byte)0x1A);
+        wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
         wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
         wash.Freeze();
         AmbientWash.Background = wash;
@@ -381,10 +418,14 @@ public partial class WidgetWindow : Window
         ApplyButtonTheme(AlwaysPlayPauseBtn);
         ApplyButtonTheme(AlwaysNextBtn);
 
-        bool showAlways = settings.ControlMode == ControlDisplayMode.AlwaysVisible && _currentMedia.HasSession;
+        bool showAlways = settings.ControlMode == ControlDisplayMode.AlwaysVisible
+                          && settings.WidgetLayout != WidgetLayoutStyle.ArtOnly
+                          && _currentMedia.HasSession;
         AlwaysControlsPanel.Visibility = showAlways ? Visibility.Visible : Visibility.Collapsed;
 
-        if (settings.ControlMode != ControlDisplayMode.OnHover || !_currentMedia.HasSession)
+        if (settings.ControlMode != ControlDisplayMode.OnHover
+            || settings.WidgetLayout == WidgetLayoutStyle.ArtOnly
+            || !_currentMedia.HasSession)
         {
             HoverControlsOverlay.Opacity = 0;
             HoverControlsOverlay.IsHitTestVisible = false;
@@ -393,6 +434,41 @@ public partial class WidgetWindow : Window
         {
             HoverControlsOverlay.Opacity = 1;
             HoverControlsOverlay.IsHitTestVisible = true;
+        }
+    }
+
+    private void ApplySurfaceStyle(AppSettings settings, bool isDark, bool hovered)
+    {
+        switch (settings.WidgetStyle)
+        {
+            case TaskbarWidgetStyle.Seamless:
+                if (hovered)
+                {
+                    var hoverBg = new SolidColorBrush(isDark ? Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x16, 0x00, 0x00, 0x00));
+                    hoverBg.Freeze();
+                    RootBorder.Background = hoverBg;
+                    RootBorder.BorderBrush = TryFindResource("FluentElevationBorder") as Brush ?? _currentPalette.HoverBorderBrush;
+                }
+                else
+                {
+                    RootBorder.Background = Brushes.Transparent;
+                    RootBorder.BorderBrush = Brushes.Transparent;
+                }
+                break;
+
+            case TaskbarWidgetStyle.GlassPill:
+                var glassBg = new SolidColorBrush(hovered
+                    ? (isDark ? Color.FromArgb(0xD0, 0x26, 0x26, 0x2B) : Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF))
+                    : (isDark ? Color.FromArgb(0x96, 0x1E, 0x1E, 0x22) : Color.FromArgb(0xB8, 0xF6, 0xF6, 0xFA)));
+                glassBg.Freeze();
+                RootBorder.Background = glassBg;
+                RootBorder.BorderBrush = TryFindResource("FluentElevationBorder") as Brush ?? _currentPalette.BorderBrush;
+                break;
+
+            default:
+                RootBorder.Background = hovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
+                RootBorder.BorderBrush = hovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
+                break;
         }
     }
 
@@ -431,6 +507,21 @@ public partial class WidgetWindow : Window
         if (trackWidth > 0)
         {
             ProgressFill.Width = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
+        }
+
+        if (settings.ShowLyricsOnTaskbar
+            && settings.WidgetLayout == WidgetLayoutStyle.Standard
+            && _currentMedia.IsPlaying
+            && _syncedLyrics.Count > 0)
+        {
+            var lw = LrcParser.GetWindowAt(_syncedLyrics, snapshot.Elapsed);
+            if (!string.IsNullOrWhiteSpace(lw.CurrentLine) && !string.Equals(lw.CurrentLine, _lastLyricLine, StringComparison.Ordinal))
+            {
+                _lastLyricLine = lw.CurrentLine;
+                ArtistText.Text = lw.CurrentLine;
+                _lastMarqueeKey = string.Empty;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
+            }
         }
     }
 
@@ -598,10 +689,11 @@ public partial class WidgetWindow : Window
     private void Root_MouseEnter(object sender, MouseEventArgs e)
     {
         _isHovered = true;
-        RootBorder.Background = _currentPalette.HoverSurfaceBrush;
-        RootBorder.BorderBrush = _currentPalette.HoverBorderBrush;
+        ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: true);
 
-        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover && _currentMedia.HasSession)
+        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover
+            && _settingsService.Current.WidgetLayout != WidgetLayoutStyle.ArtOnly
+            && _currentMedia.HasSession)
         {
             HoverControlsOverlay.IsHitTestVisible = true;
             var anim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140));
@@ -612,8 +704,7 @@ public partial class WidgetWindow : Window
     private void Root_MouseLeave(object sender, MouseEventArgs e)
     {
         _isHovered = false;
-        RootBorder.Background = _currentPalette.SurfaceBrush;
-        RootBorder.BorderBrush = _currentPalette.BorderBrush;
+        ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: false);
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover)
         {

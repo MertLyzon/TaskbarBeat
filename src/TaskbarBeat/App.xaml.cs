@@ -19,15 +19,20 @@ public partial class App : Application
     private TaskbarTracker? _taskbarTracker;
     private AudioVisualizerService? _visualizerService;
     private AudioVolumeService? _volumeService;
+    private LyricsService? _lyricsService;
     private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
     private FlyoutWindow? _flyoutWindow;
     private TrackToastWindow? _trackToastWindow;
     private LockKeysWindow? _lockKeysWindow;
+    private VolumeOsdWindow? _volumeOsdWindow;
     private SettingsWindow? _settingsWindow;
 
     private string _lastMonitorSetting = string.Empty;
     private string _lastToastedTrackKey = string.Empty;
+    private string _lastLyricsTrackKey = string.Empty;
+    private IReadOnlyList<LyricLine> _currentLyrics = Array.Empty<LyricLine>();
+    private CancellationTokenSource? _lyricsCts;
     private string? _cachedMediaAccentKey;
     private Color? _cachedMediaAccentColor;
     private bool _isManuallyHidden;
@@ -41,7 +46,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.1.0 starting...");
+        LoggerService.Info("TaskbarBeat v2.2.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -59,7 +64,11 @@ public partial class App : Application
             _taskbarTracker = new TaskbarTracker();
             _visualizerService = new AudioVisualizerService();
             _volumeService = new AudioVolumeService();
-            _inputHookService = new GlobalInputHookService();
+            _lyricsService = new LyricsService();
+            _inputHookService = new GlobalInputHookService
+            {
+                EnableGlobalHotkeys = _settingsService.Current.EnableGlobalHotkeys
+            };
             _trayIconService = new TrayIconService();
 
             _mediaService.SetIgnoredApps(_settingsService.Current.IgnoredApps);
@@ -81,6 +90,17 @@ public partial class App : Application
             });
 
             _lockKeysWindow = new LockKeysWindow();
+            _volumeOsdWindow = new VolumeOsdWindow();
+
+            _volumeService.MasterVolumeChanged += (_, args) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_settingsService is null || !_settingsService.Current.EnableVolumeOsd) return;
+                    if (_flyoutWindow is { IsVisible: true }) return;
+                    _volumeOsdWindow?.ShowVolume(args.VolumePercent, args.IsMuted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                });
+            };
 
             _trayIconService.PlayPauseRequested += async (_, _) => await _mediaService.TogglePlayPauseAsync();
             _trayIconService.PreviousRequested += async (_, _) => await _mediaService.PreviousAsync();
@@ -106,7 +126,24 @@ public partial class App : Application
                 if (_isManuallyHidden) return;
                 var anchor = GetPrimaryAnchorDip();
                 var work = GetPrimaryWorkAreaDip();
-                _flyoutWindow?.ShowTemporarilyForMediaKey(anchor, work, ResolvePalette(_settingsService.Current), _settingsService.Current.FlyoutAutoDismissSeconds);
+                _flyoutWindow?.ShowTemporarilyForMediaKey(anchor, work, ResolveMediaPalette(_settingsService.Current), _settingsService.Current.FlyoutAutoDismissSeconds);
+            };
+
+            _inputHookService.GlobalHotkeyTriggered += async (_, action) =>
+            {
+                if (_settingsService is null || _mediaService is null) return;
+                switch (action)
+                {
+                    case GlobalHotkeyAction.PlayPause: await _mediaService.TogglePlayPauseAsync(); break;
+                    case GlobalHotkeyAction.Previous: await _mediaService.PreviousAsync(); break;
+                    case GlobalHotkeyAction.Next: await _mediaService.NextAsync(); break;
+                    case GlobalHotkeyAction.ToggleFlyout:
+                        _flyoutWindow?.ToggleAt(GetPrimaryAnchorDip(), GetPrimaryWorkAreaDip(), ResolveMediaPalette(_settingsService.Current));
+                        break;
+                    case GlobalHotkeyAction.ToggleFloating:
+                        ToggleFloatingMode();
+                        break;
+                }
             };
 
             _mediaService.MediaChanged += (_, media) =>
@@ -118,6 +155,7 @@ public partial class App : Application
                     _trayIconService.UpdateState(media, settings, _isManuallyHidden);
                     _flyoutWindow?.ApplyPalette(ResolveMediaPalette(settings));
                     MaybeShowTrackToast(media, settings);
+                    MaybeFetchLyrics(media, settings);
                 });
             };
 
@@ -125,6 +163,7 @@ public partial class App : Application
             {
                 Dispatcher.BeginInvoke(() =>
                 {
+                    _inputHookService.EnableGlobalHotkeys = settings.EnableGlobalHotkeys;
                     _mediaService.SetIgnoredApps(settings.IgnoredApps);
                     _visualizerService.Configure(
                         settings.EnableVisualizer,
@@ -144,6 +183,7 @@ public partial class App : Application
                     }
 
                     _flyoutWindow?.SyncFloatingState(settings, GetPrimaryAnchorDip(), GetPrimaryWorkAreaDip(), mediaPalette);
+                    MaybeFetchLyrics(_mediaService.CurrentMedia, settings);
                     foreach (var w in _widgetWindows) w.RefreshNow();
                 });
             };
@@ -177,7 +217,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.1.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.2.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -241,10 +281,51 @@ public partial class App : Application
             ExitApplication,
             boundMonitorDevice: boundDevice);
 
+        widget.SetLyrics(_currentLyrics);
         widget.SetManuallyHidden(_isManuallyHidden);
         widget.SetSettingsPreviewActive(_settingsPreviewActive);
         widget.Show();
         _widgetWindows.Add(widget);
+    }
+
+    private void MaybeFetchLyrics(MediaSessionInfo media, AppSettings settings)
+    {
+        if ((!settings.EnableSyncedLyrics && !settings.ShowLyricsOnTaskbar) || !media.HasSession || !media.HasTitle)
+        {
+            if (_currentLyrics.Count > 0)
+            {
+                _currentLyrics = Array.Empty<LyricLine>();
+                _lastLyricsTrackKey = string.Empty;
+                _flyoutWindow?.SetLyrics(_currentLyrics);
+                foreach (var w in _widgetWindows) w.SetLyrics(_currentLyrics);
+            }
+            return;
+        }
+
+        string trackKey = $"{media.SourceAppId}|{media.Title}|{media.Artist}";
+        if (string.Equals(trackKey, _lastLyricsTrackKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastLyricsTrackKey = trackKey;
+        _lyricsCts?.Cancel();
+        _lyricsCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _lyricsCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            var lines = await _lyricsService!.GetLyricsAsync(media, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            await Dispatcher.BeginInvoke(() =>
+            {
+                if (!string.Equals(trackKey, _lastLyricsTrackKey, StringComparison.Ordinal)) return;
+                _currentLyrics = lines;
+                _flyoutWindow?.SetLyrics(lines);
+                foreach (var w in _widgetWindows) w.SetLyrics(lines);
+            });
+        });
     }
 
     private void MaybeShowTrackToast(MediaSessionInfo media, AppSettings settings)
@@ -320,6 +401,20 @@ public partial class App : Application
 
         resources["FluentAccent"] = palette.AccentBrush;
         resources["FluentAccentHover"] = palette.AccentHoverBrush;
+
+        var elev = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        if (palette.IsDark)
+        {
+            elev.GradientStops.Add(new GradientStop(Color.FromArgb(0x36, 0xFF, 0xFF, 0xFF), 0.0));
+            elev.GradientStops.Add(new GradientStop(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF), 1.0));
+        }
+        else
+        {
+            elev.GradientStops.Add(new GradientStop(Color.FromArgb(0x18, 0x00, 0x00, 0x00), 0.0));
+            elev.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, 0x00, 0x00, 0x00), 1.0));
+        }
+        elev.Freeze();
+        resources["FluentElevationBorder"] = elev;
     }
 
     private static SolidColorBrush Frozen(Color c)
@@ -424,7 +519,13 @@ public partial class App : Application
                 previewLockKeys: () =>
                 {
                     if (_settingsService is null) return;
-                    _lockKeysWindow?.ShowLockState(LockKeyKind.CapsLock, isOn: true, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                    _lockKeysWindow?.ShowLockState(LockKeyKind.CapsLock, isOn: true, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                },
+                previewVolumeOsd: () =>
+                {
+                    if (_settingsService is null) return;
+                    var (pct, muted, _) = _volumeService!.ReadVolume();
+                    _volumeOsdWindow?.ShowVolume(pct > 0 ? pct : 65, muted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 });
 
             _settingsWindow.ApplyTheme(palette);
@@ -476,11 +577,14 @@ public partial class App : Application
         LoggerService.Info("TaskbarBeat exiting cleanly.");
         try { _trackToastWindow?.Close(); } catch { }
         try { _lockKeysWindow?.Close(); } catch { }
+        try { _volumeOsdWindow?.Close(); } catch { }
         try { _flyoutWindow?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
         foreach (var w in _widgetWindows) { try { w.Close(); } catch { } }
         _widgetWindows.Clear();
 
+        _lyricsCts?.Cancel();
+        _lyricsCts?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
         _volumeService?.Dispose();

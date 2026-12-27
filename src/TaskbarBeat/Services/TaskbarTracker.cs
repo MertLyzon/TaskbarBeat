@@ -192,7 +192,8 @@ public sealed class TaskbarTracker : IDisposable
         int widgetHeight = Math.Min(taskbarHeight - 4, (int)Math.Round(38 * dpiScale));
         if (widgetHeight < 20) widgetHeight = Math.Max(20, taskbarHeight - 2);
 
-        int widgetWidth = (int)Math.Round(settings.WidgetWidth * dpiScale);
+        double desiredDipWidth = settings.WidgetLayout == WidgetLayoutStyle.ArtOnly ? 44 : settings.WidgetWidth;
+        int widgetWidth = (int)Math.Round(desiredDipWidth * dpiScale);
         int maxAllowedWidth = Math.Max(160, target.TaskbarRect.Width / 3);
         widgetWidth = Math.Min(widgetWidth, maxAllowedWidth);
 

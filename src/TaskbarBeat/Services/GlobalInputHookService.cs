@@ -13,14 +13,26 @@ public enum LockKeyKind
     ScrollLock
 }
 
+public enum GlobalHotkeyAction
+{
+    PlayPause,
+    Previous,
+    Next,
+    ToggleFlyout,
+    ToggleFloating
+}
+
 public sealed class GlobalInputHookService : IDisposable
 {
     private IntPtr _hookHandle;
     private NativeMethods.LowLevelKeyboardProc? _hookCallback;
     private bool _disposed;
 
+    public bool EnableGlobalHotkeys { get; set; }
+
     public event EventHandler<(LockKeyKind Key, bool IsOn)>? LockKeyToggled;
     public event EventHandler<int>? MediaKeyPressed;
+    public event EventHandler<GlobalHotkeyAction>? GlobalHotkeyTriggered;
 
     public void Start()
     {
@@ -64,10 +76,35 @@ public sealed class GlobalInputHookService : IDisposable
                 case NativeMethods.VK_MEDIA_STOP:
                     DispatchMediaKey(vk);
                     break;
+                default:
+                    if (EnableGlobalHotkeys && IsCtrlAltPressed())
+                    {
+                        var action = vk switch
+                        {
+                            NativeMethods.VK_SPACE => (GlobalHotkeyAction?)GlobalHotkeyAction.PlayPause,
+                            NativeMethods.VK_LEFT => GlobalHotkeyAction.Previous,
+                            NativeMethods.VK_RIGHT => GlobalHotkeyAction.Next,
+                            NativeMethods.VK_M => GlobalHotkeyAction.ToggleFlyout,
+                            NativeMethods.VK_F => GlobalHotkeyAction.ToggleFloating,
+                            _ => null
+                        };
+                        if (action.HasValue)
+                        {
+                            DispatchHotkey(action.Value);
+                        }
+                    }
+                    break;
             }
         }
 
         return NativeMethods.CallNextHookEx(_hookHandle, nCode, wParam, lParam);
+    }
+
+    private static bool IsCtrlAltPressed()
+    {
+        bool ctrl = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_CONTROL) & 0x8000) != 0;
+        bool alt = (NativeMethods.GetAsyncKeyState(NativeMethods.VK_MENU) & 0x8000) != 0;
+        return ctrl && alt;
     }
 
     private void DispatchLockKey(LockKeyKind kind, int vk)
@@ -75,7 +112,6 @@ public sealed class GlobalInputHookService : IDisposable
         var dispatcher = Application.Current?.Dispatcher;
         if (dispatcher is null) return;
 
-        // Defer briefly so Windows updates toggle state in GetKeyState
         dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
         {
             await Task.Delay(35);
@@ -91,6 +127,15 @@ public sealed class GlobalInputHookService : IDisposable
         {
             if (_disposed) return;
             MediaKeyPressed?.Invoke(this, vk);
+        });
+    }
+
+    private void DispatchHotkey(GlobalHotkeyAction action)
+    {
+        Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (_disposed) return;
+            GlobalHotkeyTriggered?.Invoke(this, action);
         });
     }
 

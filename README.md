@@ -1,4 +1,4 @@
-# TaskbarBeat v2.1
+# TaskbarBeat v2.2
 
 A **100% free, open-source (MIT)** Windows 11 **Fluent 2** media & OSD suite — combining a native taskbar Now Playing widget, real-time WASAPI audio visualizer, Acrylic media flyout, track change toast, Lock Keys OSD, multi-monitor support, app filtering, and a detachable floating mini-player with zero paywalls, zero API keys, and zero telemetry.
 
@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.1.0.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.2.0.exe`** and double-click to install.
    - Self-contained (.NET 8 runtime included — no extra downloads)
    - Per-user installation (no admin UAC prompt required)
    - Turkish & English setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean uninstaller
-2. **Portable ZIP:** Download **`TaskbarBeat-2.1.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-2.2.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -33,6 +33,11 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
   - Click the top-right **Detach (`↗`)** button to pop it out into a draggable, always-on-top **Floating Mini-Player** anywhere across your monitors (with saved position and configurable opacity).
 - **"Now Playing" Track Change Toast** — Focus-safe Acrylic notification sliding in whenever a new track starts (6 screen positions + custom duration + live preview).
 - **Lock Keys OSD** — Native Windows 11 Acrylic pill indicator when toggling **Caps Lock**, **Num Lock**, or **Scroll Lock** (6 screen positions + live preview).
+- **Native Windows 11 Seamless Blending (TranslucentTB / Windhawk / RoundedTB Friendly)** — Transparent-until-hovered `Seamless` style by default, plus `Glass Pill` and `Solid Card`; `Standard`, `Compact Single-Line`, and `Art Only` layouts; WinUI 3 elevation borders & full Fluent 2 Dark/Light right-click context menu.
+- **100% Free Live Synced Lyrics (LRCLIB)** — Real-time 3-line synced lyrics panel inside the media flyout plus optional live lyric subtitle right on the taskbar widget!
+- **Per-App + System Master Volume Control** — Toggle between controlling the active player's volume independently (e.g., Spotify or Chrome) or System Master Volume directly inside the flyout.
+- **Optional Acrylic Volume OSD & Global Hotkeys** — Sleek focus-safe Volume OSD pill + optional `Ctrl+Alt+Space` (Play/Pause), `Ctrl+Alt+Left/Right` (Prev/Next), `Ctrl+Alt+M` (Flyout), `Ctrl+Alt+F` (Floating Mode) for 60%/TKL keyboards.
+- **One-Click GitHub Update Checker** — Check for new releases right from Settings → General.
 - **App Filter (Ignore List)** — Exclude browsers or unwanted media sources (e.g., Chrome/Edge tabs) so only your preferred players appear.
 - **Bilingual Sidebar Settings App** — Full Turkish & English interface with live taskbar preview while configuring.
 
@@ -66,9 +71,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 2.1.0
+.\scripts\publish.ps1 -Version 2.2.0
 ```
-Outputs `publish/release/TaskbarBeat-Setup-2.1.0.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.1.0-win-x64-portable.zip`.
+Outputs `publish/release/TaskbarBeat-Setup-2.2.0.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.2.0-win-x64-portable.zip`.
 
 ---
 
@@ -84,7 +89,7 @@ Outputs `publish/release/TaskbarBeat-Setup-2.1.0.exe` (Inno Setup) and `publish/
 - **Uygulama Filtresi:** İstenmeyen tarayıcı veya uygulamaları görev çubuğundan gizleme.
 
 ### İndirme ve Kurulum
-**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-2.1.0.exe`** dosyasını indirip kurabilirsiniz (ekstra .NET kurulumu gerektirmez). Kurulumsuz sürüm için **`TaskbarBeat-2.1.0-win-x64-portable.zip`** dosyasını kullanabilirsiniz.
+**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-2.2.0.exe`** dosyasını indirip kurabilirsiniz (ekstra .NET kurulumu gerektirmez). Kurulumsuz sürüm için **`TaskbarBeat-2.2.0-win-x64-portable.zip`** dosyasını kullanabilirsiniz.
 
 ---
 

@@ -45,6 +45,13 @@ internal static class NativeMethods
     public const int WM_SYSKEYDOWN = 0x0104;
 
     public const int VK_CAPITAL = 0x14;
+    public const int VK_CONTROL = 0x11;
+    public const int VK_MENU = 0x12;
+    public const int VK_SPACE = 0x20;
+    public const int VK_LEFT = 0x25;
+    public const int VK_RIGHT = 0x27;
+    public const int VK_F = 0x46;
+    public const int VK_M = 0x4D;
     public const int VK_NUMLOCK = 0x90;
     public const int VK_SCROLL = 0x91;
     public const int VK_MEDIA_NEXT_TRACK = 0xB0;
@@ -241,6 +248,9 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr GetModuleHandle(string? lpModuleName);

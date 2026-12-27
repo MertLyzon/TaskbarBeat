@@ -99,6 +99,8 @@
     </Window.Resources>
 
     <Border x:Name="CardBorder"
+            BorderThickness="1"
+            BorderBrush="{DynamicResource FluentElevationBorder}"
             MouseLeftButtonDown="CardBorder_MouseLeftButtonDown">
         <Grid>
             <!-- Soft ambient radial tint from album cover -->
@@ -168,6 +170,13 @@
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="LyricsToggleBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="28" Height="28"
+                                Margin="0,0,2,0"
+                                Click="LyricsToggle_Click">
+                            <TextBlock x:Name="LyricsToggleGlyph" Text="&#xE8D2;" FontFamily="{DynamicResource IconFont}" FontSize="12" />
+                        </Button>
                         <Button x:Name="FloatToggleBtn"
                                 Style="{StaticResource FlyoutIconButton}"
                                 Width="28" Height="28"
@@ -231,6 +240,21 @@
                                    Text="" />
                     </StackPanel>
                 </Grid>
+
+                <!-- Live Synced Lyrics Panel (LRCLIB, 100% free) -->
+                <Border x:Name="LyricsPanel"
+                        CornerRadius="8"
+                        Padding="10,8"
+                        Margin="0,0,0,8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource FluentBorder}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="LyricPrevText" FontSize="10.5" Opacity="0.52" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="" />
+                        <TextBlock x:Name="LyricCurrText" FontSize="12" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Margin="0,2,0,2" Text="" />
+                        <TextBlock x:Name="LyricNextText" FontSize="10.5" Opacity="0.52" TextAlignment="Center" TextTrimming="CharacterEllipsis" Text="" />
+                    </StackPanel>
+                </Border>
 
                 <!-- Live Inline Audio Visualizer Strip -->
                 <Canvas x:Name="FlyoutVisualizerCanvas"
@@ -360,19 +384,20 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Master Volume Row -->
+                <!-- Volume Row (Per-App / Master toggle pill) -->
                 <Grid x:Name="VolumePanel" Margin="2,4,2,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <Button x:Name="MuteBtn"
                             Grid.Column="0"
                             Style="{StaticResource FlyoutIconButton}"
                             Width="26" Height="26"
-                            Margin="0,0,8,0"
+                            Margin="0,0,6,0"
                             Click="MuteBtn_Click">
                         <TextBlock x:Name="VolumeGlyph" Text="&#xE767;" FontFamily="{DynamicResource IconFont}" FontSize="12.5" />
                     </Button>
@@ -393,6 +418,17 @@
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center"
                                Opacity="0.78" />
+
+                    <Border x:Name="VolumeModeBadge"
+                            Grid.Column="3"
+                            CornerRadius="5"
+                            Padding="6,2"
+                            Margin="6,0,0,0"
+                            Cursor="Hand"
+                            VerticalAlignment="Center"
+                            MouseLeftButtonUp="VolumeModeBadge_Click">
+                        <TextBlock x:Name="VolumeModeText" FontSize="9.5" FontWeight="SemiBold" Text="Sistem" />
+                    </Border>
                 </Grid>
             </StackPanel>
         </Grid>

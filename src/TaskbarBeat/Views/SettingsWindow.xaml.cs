@@ -19,6 +19,7 @@ public partial class SettingsWindow : Window
     private readonly IReadOnlyList<string> _seenApps;
     private readonly Action? _previewToast;
     private readonly Action? _previewLockKeys;
+    private readonly Action? _previewVolumeOsd;
     private WidgetPalette? _pendingPalette;
 
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
@@ -29,7 +30,8 @@ public partial class SettingsWindow : Window
         IReadOnlyList<MonitorTaskbarInfo>? monitors = null,
         IReadOnlyList<string>? seenApps = null,
         Action? previewToast = null,
-        Action? previewLockKeys = null)
+        Action? previewLockKeys = null,
+        Action? previewVolumeOsd = null)
     {
         InitializeComponent();
 
@@ -38,6 +40,7 @@ public partial class SettingsWindow : Window
         _seenApps = seenApps ?? Array.Empty<string>();
         _previewToast = previewToast;
         _previewLockKeys = previewLockKeys;
+        _previewVolumeOsd = previewVolumeOsd;
 
         SourceInitialized += (_, _) =>
         {
@@ -97,6 +100,18 @@ public partial class SettingsWindow : Window
         ApplyLocalization(s.Language);
 
         AlignmentCombo.SelectedIndex = s.Alignment == TaskbarAlignment.Right ? 1 : 0;
+        WidgetStyleCombo.SelectedIndex = s.WidgetStyle switch
+        {
+            TaskbarWidgetStyle.GlassPill => 1,
+            TaskbarWidgetStyle.SolidCard => 2,
+            _ => 0
+        };
+        WidgetLayoutCombo.SelectedIndex = s.WidgetLayout switch
+        {
+            WidgetLayoutStyle.CompactSingleLine => 1,
+            WidgetLayoutStyle.ArtOnly => 2,
+            _ => 0
+        };
         WindowModeCombo.SelectedIndex = s.IsFloatingMode ? 1 : 0;
 
         ControlModeCombo.SelectedIndex = s.ControlMode switch
@@ -142,6 +157,7 @@ public partial class SettingsWindow : Window
 
         ToastPosCombo.SelectedIndex = (int)s.TrackToastPosition;
         LockPosCombo.SelectedIndex = (int)s.LockKeysPosition;
+        VolumeOsdPosCombo.SelectedIndex = (int)s.VolumeOsdPosition;
 
         WidthSlider.Value = s.WidgetWidth;
         LeftOffsetSlider.Value = s.LeftOffsetPx;
@@ -154,14 +170,19 @@ public partial class SettingsWindow : Window
 
         ChkProgressBar.IsChecked = s.ShowProgressBar;
         ChkScrollText.IsChecked = s.ScrollLongText;
+        ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
         ChkHideFullscreen.IsChecked = s.HideInFullscreen;
         ChkAutoStart.IsChecked = s.StartWithWindows;
         ChkMediaKeyFlyout.IsChecked = s.ShowFlyoutOnMediaKeys;
         ChkShuffleRepeat.IsChecked = s.ShowShuffleRepeat;
         ChkVolumeSlider.IsChecked = s.ShowVolumeSlider;
+        ChkPreferAppVolume.IsChecked = s.PreferAppVolume;
+        ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
+        ChkGlobalHotkeys.IsChecked = s.EnableGlobalHotkeys;
         ChkEnableVisualizer.IsChecked = s.EnableVisualizer;
         ChkEnableTrackToast.IsChecked = s.EnableTrackToast;
         ChkEnableLockKeys.IsChecked = s.EnableLockKeysOsd;
+        ChkEnableVolumeOsd.IsChecked = s.EnableVolumeOsd;
 
         RebuildAppFilterList(s.IgnoredApps);
         UpdateControlAvailability(s);
@@ -228,6 +249,16 @@ public partial class SettingsWindow : Window
             tr ? "Sol alt (Widgets alanı)" : "Bottom-left (Widgets area)",
             tr ? "Sağ alt (Sistem tepsisi yanı)" : "Bottom-right (Next to tray)");
 
+        RefillCombo(WidgetStyleCombo,
+            tr ? "Windows 11 Yerel (Şeffaf)" : "Native Seamless (Transparent)",
+            tr ? "Cam Kapsül (Glass Pill)" : "Glass Pill",
+            tr ? "Belirgin Kart (Solid)" : "Solid Card");
+
+        RefillCombo(WidgetLayoutCombo,
+            tr ? "Standart (2 satır)" : "Standard (2 lines)",
+            tr ? "Tek Satır Kompakt" : "Compact Single-Line",
+            tr ? "Sadece Albüm Kapağı" : "Album Art Only");
+
         RefillCombo(WindowModeCombo,
             tr ? "Görev çubuğuna sabit" : "Docked to taskbar",
             tr ? "Yüzer pencere (sürüklenebilir)" : "Floating window (draggable)");
@@ -275,6 +306,7 @@ public partial class SettingsWindow : Window
 
         RefillCombo(ToastPosCombo, osdPositions);
         RefillCombo(LockPosCombo, osdPositions);
+        RefillCombo(VolumeOsdPosCombo, osdPositions);
 
         if (LanguageCombo.Items.Count == 0)
         {
@@ -310,13 +342,18 @@ public partial class SettingsWindow : Window
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v2.1 tamamen ücretsiz ve açık kaynaklıdır (MIT). Kararlı renk modu sayesinde renkler artık şarkı değişince rastgele değişmez; ileri/geri sarma için kaydırıcıyı, -10/+10 sn tuşlarını veya ok tuşlarını kullanabilirsiniz."
-            : "TaskbarBeat v2.1 is 100% free and open-source (MIT). Stable accent mode keeps colors consistent across tracks, with deterministic seeking, -10/+10s skip buttons, and arrow-key scrubbing.";
+            ? "TaskbarBeat v2.2 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel (şeffaf) görev çubuğu uyumu, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
+            : "TaskbarBeat v2.2 is 100% free and open-source (MIT). Includes native seamless taskbar blending, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
+        LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.2.0" : "Current version: v2.2.0";
+        CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
         SubTaskbar.Text = tr ? "Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." : "Changes appear immediately on your taskbar with live preview.";
         LblMonitor.Text = tr ? "Hedef ekran" : "Target display";
         LblAlignment.Text = tr ? "Hizalama" : "Alignment";
+        LblWidgetStyle.Text = tr ? "Widget stili" : "Widget style";
+        LblWidgetLayout.Text = tr ? "Yerleşim" : "Layout";
         LblControlMode.Text = tr ? "Oynatma tuşları" : "Playback controls";
         LblIdleMode.Text = tr ? "Medya yokken" : "When idle";
         LblHideDelay.Text = tr ? "Gizleme gecikmesi" : "Auto-hide delay";
@@ -325,6 +362,7 @@ public partial class SettingsWindow : Window
         LblVertOffset.Text = tr ? "Dikey ince ayar" : "Vertical offset";
         ChkProgressBar.Content = tr ? "Alt ilerleme çubuğunu göster" : "Show slim progress bar";
         ChkScrollText.Content = tr ? "Uzun şarkı başlıklarını kaydır" : "Scroll long track titles";
+        ChkTaskbarLyrics.Content = tr ? "Görev çubuğunda canlı şarkı sözü göster" : "Show live synced lyric line on taskbar";
         ChkHideFullscreen.Content = tr ? "Aynı ekrandaki tam ekran oyun/videolarda gizle" : "Hide on fullscreen games/videos (same display)";
 
         TitleFlyout.Text = tr ? "Medya Kartı ve Yüzer Mod" : "Media Flyout & Floating Mode";
@@ -335,6 +373,9 @@ public partial class SettingsWindow : Window
         LblFlyoutDismiss.Text = tr ? "Otomatik kapanma süresi" : "Auto-dismiss timeout";
         ChkShuffleRepeat.Content = tr ? "Karıştır (Shuffle) ve Tekrar (Repeat) tuşlarını göster" : "Show Shuffle & Repeat buttons";
         ChkVolumeSlider.Content = tr ? "Ses düzeyi kaydırıcısı ve sessize alma tuşunu göster" : "Show volume slider & mute button";
+        ChkPreferAppVolume.Content = tr ? "Öncelikle oynatıcı uygulamasının sesini kontrol et" : "Prefer active app volume over system master";
+        ChkSyncedLyrics.Content = tr ? "Canlı senkronize şarkı sözlerini (LRCLIB) etkinleştir" : "Enable live synced lyrics (LRCLIB)";
+        ChkGlobalHotkeys.Content = tr ? "Genel klavye kısayolları (Ctrl+Alt+Space / Oklar / M / F)" : "Global hotkeys (Ctrl+Alt+Space / Arrows / M / F)";
 
         TitleVisualizer.Text = tr ? "Canlı Ses Görselleştirici" : "Live Audio Visualizer";
         SubVisualizer.Text = tr ? "Sistem sesine gerçek zamanlı tepki veren WASAPI spektrum çubukları (tamamen ücretsiz)." : "Real-time WASAPI audio spectrum bars reacting to system audio (100% free).";
@@ -351,6 +392,9 @@ public partial class SettingsWindow : Window
         ChkEnableLockKeys.Content = tr ? "Caps Lock, Num Lock ve Scroll Lock OSD göster" : "Show Caps Lock, Num Lock & Scroll Lock OSD";
         LblLockPos.Text = tr ? "Kilit tuşları konumu" : "Lock keys position";
         PreviewLockBtn.Content = tr ? "Kilit Tuşları OSD'sini Önizle" : "Preview Lock Keys OSD";
+        ChkEnableVolumeOsd.Content = tr ? "Ses düzeyi değişiminde Fluent Acrylic OSD göster" : "Show Fluent Acrylic Volume OSD on change";
+        LblVolumeOsdPos.Text = tr ? "Ses OSD konumu" : "Volume OSD position";
+        PreviewVolumeBtn.Content = tr ? "Ses OSD'sini Önizle" : "Preview Volume OSD";
 
         TitleApps.Text = tr ? "Uygulama Filtresi" : "App Filter";
         SubApps.Text = tr
@@ -400,6 +444,9 @@ public partial class SettingsWindow : Window
         ToastPosCombo.IsEnabled = s.EnableTrackToast;
         ToastDurationSlider.IsEnabled = s.EnableTrackToast;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
+        VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
+        WidgetStyleCombo.IsEnabled = !floating;
+        WidgetLayoutCombo.IsEnabled = !floating;
         AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
     }
 
@@ -504,6 +551,18 @@ public partial class SettingsWindow : Window
         var updated = _settingsService.Current.Clone();
         updated.TargetMonitorDevice = GetSelectedMonitorDevice();
         updated.Alignment = AlignmentCombo.SelectedIndex == 1 ? TaskbarAlignment.Right : TaskbarAlignment.Left;
+        updated.WidgetStyle = WidgetStyleCombo.SelectedIndex switch
+        {
+            1 => TaskbarWidgetStyle.GlassPill,
+            2 => TaskbarWidgetStyle.SolidCard,
+            _ => TaskbarWidgetStyle.Seamless
+        };
+        updated.WidgetLayout = WidgetLayoutCombo.SelectedIndex switch
+        {
+            1 => WidgetLayoutStyle.CompactSingleLine,
+            2 => WidgetLayoutStyle.ArtOnly,
+            _ => WidgetLayoutStyle.Standard
+        };
         updated.IsFloatingMode = WindowModeCombo.SelectedIndex == 1;
         updated.ControlMode = ControlModeCombo.SelectedIndex switch
         {
@@ -541,6 +600,9 @@ public partial class SettingsWindow : Window
         updated.FlyoutAutoDismissSeconds = (int)Math.Round(FlyoutDismissSlider.Value);
         updated.ShowShuffleRepeat = ChkShuffleRepeat.IsChecked == true;
         updated.ShowVolumeSlider = ChkVolumeSlider.IsChecked == true;
+        updated.PreferAppVolume = ChkPreferAppVolume.IsChecked == true;
+        updated.EnableSyncedLyrics = ChkSyncedLyrics.IsChecked == true;
+        updated.EnableGlobalHotkeys = ChkGlobalHotkeys.IsChecked == true;
         updated.EnableVisualizer = ChkEnableVisualizer.IsChecked == true;
         updated.VisualizerMode = VisualizerStyleCombo.SelectedIndex switch
         {
@@ -554,9 +616,12 @@ public partial class SettingsWindow : Window
         updated.TrackToastDurationSeconds = (int)Math.Round(ToastDurationSlider.Value);
         updated.EnableLockKeysOsd = ChkEnableLockKeys.IsChecked == true;
         updated.LockKeysPosition = (OsdPosition)Math.Clamp(LockPosCombo.SelectedIndex, 0, 5);
+        updated.EnableVolumeOsd = ChkEnableVolumeOsd.IsChecked == true;
+        updated.VolumeOsdPosition = (OsdPosition)Math.Clamp(VolumeOsdPosCombo.SelectedIndex, 0, 5);
         updated.IgnoredApps = ignored;
         updated.ShowProgressBar = ChkProgressBar.IsChecked == true;
         updated.ScrollLongText = ChkScrollText.IsChecked == true;
+        updated.ShowLyricsOnTaskbar = ChkTaskbarLyrics.IsChecked == true;
         updated.HideInFullscreen = ChkHideFullscreen.IsChecked == true;
         updated.StartWithWindows = ChkAutoStart.IsChecked == true;
 
@@ -566,6 +631,43 @@ public partial class SettingsWindow : Window
 
     private void PreviewToastBtn_Click(object sender, RoutedEventArgs e) => _previewToast?.Invoke();
     private void PreviewLockBtn_Click(object sender, RoutedEventArgs e) => _previewLockKeys?.Invoke();
+    private void PreviewVolumeBtn_Click(object sender, RoutedEventArgs e) => _previewVolumeOsd?.Invoke();
+
+    private async void CheckUpdateBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        CheckUpdateBtn.IsEnabled = false;
+        UpdateStatusText.Text = tr ? "Kontrol ediliyor..." : "Checking for updates...";
+
+        var result = await UpdateCheckService.CheckForUpdatesAsync();
+        CheckUpdateBtn.IsEnabled = true;
+
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            UpdateStatusText.Text = tr
+                ? $"Kontrol edilemedi ({result.ErrorMessage})"
+                : $"Check failed ({result.ErrorMessage})";
+            return;
+        }
+
+        if (result.UpdateAvailable)
+        {
+            UpdateStatusText.Text = tr
+                ? $"Yeni sürüm mevcut: v{result.LatestVersion} (açılıyor...)"
+                : $"Update available: v{result.LatestVersion} (opening...)";
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = result.ReleaseUrl, UseShellExecute = true });
+            }
+            catch { }
+        }
+        else
+        {
+            UpdateStatusText.Text = tr
+                ? $"Güncelsiniz! (v{result.CurrentVersion})"
+                : $"You're up to date! (v{result.CurrentVersion})";
+        }
+    }
 
     private void LogsBtn_Click(object sender, RoutedEventArgs e)
     {

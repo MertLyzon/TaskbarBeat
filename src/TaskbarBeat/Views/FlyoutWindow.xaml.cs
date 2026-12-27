@@ -29,10 +29,13 @@ public partial class FlyoutWindow : Window
     private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
+    private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
     private WidgetPalette? _palette;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isFloatingMode;
     private bool _isHovered;
+    private bool _showLyricsPanel;
+    private bool _controlAppVolume;
     private bool _isDraggingSlider;
     private double _pendingSeekRatio;
     private bool _updatingVolumeProgrammatically;
@@ -129,6 +132,12 @@ public partial class FlyoutWindow : Window
             _visualizerTimer.Stop();
             _autoDismissTimer.Stop();
         };
+    }
+
+    public void SetLyrics(IReadOnlyList<LyricLine> lines)
+    {
+        _syncedLyrics = lines ?? Array.Empty<LyricLine>();
+        UpdateLyricsView();
     }
 
     public void SyncFloatingState(
@@ -300,6 +309,7 @@ public partial class FlyoutWindow : Window
 
         ApplyIconBtnTheme(SwitchPrevBtn, palette);
         ApplyIconBtnTheme(SwitchNextBtn, palette);
+        ApplyIconBtnTheme(LyricsToggleBtn, palette);
         ApplyIconBtnTheme(FloatToggleBtn, palette);
         ApplyIconBtnTheme(SettingsBtn, palette);
         ApplyIconBtnTheme(SkipBackBtn, palette);
@@ -307,6 +317,12 @@ public partial class FlyoutWindow : Window
         ApplyIconBtnTheme(PrevBtn, palette);
         ApplyIconBtnTheme(NextBtn, palette);
         ApplyIconBtnTheme(MuteBtn, palette);
+        LyricsPanel.Background = palette.BadgeBackgroundBrush;
+        LyricPrevText.Foreground = palette.SecondaryTextBrush;
+        LyricCurrText.Foreground = palette.AccentBrush;
+        LyricNextText.Foreground = palette.SecondaryTextBrush;
+        VolumeModeBadge.Background = palette.BadgeBackgroundBrush;
+        VolumeModeText.Foreground = _controlAppVolume ? palette.AccentBrush : palette.SecondaryTextBrush;
         UpdateShuffleRepeatTheme();
     }
 
@@ -416,6 +432,8 @@ public partial class FlyoutWindow : Window
         bool tr = settings.Language == AppLanguage.Turkish;
 
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
+        LyricsToggleBtn.ToolTip = tr ? "Canlı şarkı sözleri" : "Synced lyrics";
+        LyricsToggleBtn.Visibility = settings.EnableSyncedLyrics ? Visibility.Visible : Visibility.Collapsed;
         PrevBtn.ToolTip = tr ? "Önceki" : "Previous";
         NextBtn.ToolTip = tr ? "Sonraki" : "Next";
         SkipBackBtn.ToolTip = tr ? "10 sn geri" : "Back 10s";
@@ -544,11 +562,73 @@ public partial class FlyoutWindow : Window
         }
     }
 
+    private void UpdateLyricsView()
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        bool shouldShow = _showLyricsPanel && _settingsService.Current.EnableSyncedLyrics && _currentMedia.HasSession;
+        LyricsPanel.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
+        if (!shouldShow) return;
+
+        if (_syncedLyrics.Count == 0)
+        {
+            LyricPrevText.Text = string.Empty;
+            LyricCurrText.Text = tr ? "Senkronize söz bulunamadı" : "No synced lyrics found";
+            LyricNextText.Text = string.Empty;
+            return;
+        }
+
+        var snap = TimelineCalculator.Compute(
+            _currentMedia.Position,
+            _currentMedia.StartTime,
+            _currentMedia.EndTime,
+            _currentMedia.LastUpdatedTime,
+            _currentMedia.IsPlaying,
+            _currentMedia.PlaybackRate,
+            DateTimeOffset.UtcNow);
+
+        var lw = LrcParser.GetWindowAt(_syncedLyrics, snap.Elapsed);
+        LyricPrevText.Text = lw.PreviousLine;
+        LyricCurrText.Text = string.IsNullOrWhiteSpace(lw.CurrentLine) ? "♪ ♪ ♪" : lw.CurrentLine;
+        LyricNextText.Text = lw.NextLine;
+    }
+
+    private void LyricsToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _showLyricsPanel = !_showLyricsPanel;
+        if (_palette is not null)
+        {
+            LyricsToggleBtn.Foreground = _showLyricsPanel ? _palette.AccentBrush : _palette.PrimaryTextBrush;
+        }
+        UpdateLyricsView();
+    }
+
     private void RefreshVolumeFromSystem()
     {
         if (!_settingsService.Current.ShowVolumeSlider) return;
 
-        var (pct, muted, available) = _volumeService.ReadVolume();
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        bool useApp = _settingsService.Current.PreferAppVolume && _currentMedia.HasSession;
+        if (_controlAppVolume != useApp && !_currentMedia.HasSession)
+        {
+            useApp = false;
+        }
+
+        int pct = 0;
+        bool muted = false;
+        bool available = false;
+
+        if (useApp)
+        {
+            (pct, muted, available) = _volumeService.ReadAppVolume(_currentMedia.SourceAppId);
+            if (!available) useApp = false;
+        }
+
+        if (!useApp)
+        {
+            (pct, muted, available) = _volumeService.ReadVolume();
+        }
+
+        _controlAppVolume = useApp;
         if (!available)
         {
             VolumePanel.Visibility = Visibility.Collapsed;
@@ -556,11 +636,28 @@ public partial class FlyoutWindow : Window
         }
 
         VolumePanel.Visibility = Visibility.Visible;
+        VolumeModeText.Text = _controlAppVolume
+            ? _currentMedia.SourceDisplayName
+            : (tr ? "Sistem" : "System");
+        VolumeModeBadge.ToolTip = tr
+            ? "Uygulama sesi ve Sistem sesi arasında geçmek için tıklayın"
+            : "Click to toggle between app volume and system volume";
+        if (_palette is not null)
+        {
+            VolumeModeText.Foreground = _controlAppVolume ? _palette.AccentBrush : _palette.SecondaryTextBrush;
+        }
+
         _updatingVolumeProgrammatically = true;
         VolumeSlider.Value = muted ? 0 : pct;
         VolumePercentText.Text = muted ? "0%" : $"{pct}%";
         VolumeGlyph.Text = (muted || pct == 0) ? "\uE74F" : (pct < 40 ? "\uE993" : "\uE767");
         _updatingVolumeProgrammatically = false;
+    }
+
+    private void VolumeModeBadge_Click(object sender, MouseButtonEventArgs e)
+    {
+        _settingsService.Update(s => s.PreferAppVolume = !s.PreferAppVolume);
+        RefreshVolumeFromSystem();
     }
 
     private void UpdateTimeline()
@@ -590,6 +687,7 @@ public partial class FlyoutWindow : Window
         DurationText.Text = snapshot.DurationText;
 
         SeekSlider.Value = snapshot.Progress;
+        UpdateLyricsView();
     }
 
     private void CardBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -717,14 +815,32 @@ public partial class FlyoutWindow : Window
     {
         if (_updatingVolumeProgrammatically || !IsLoaded) return;
         int pct = (int)Math.Round(VolumeSlider.Value);
-        _volumeService.SetVolumePercent(pct);
+        if (_controlAppVolume && _currentMedia.HasSession)
+        {
+            if (!_volumeService.SetAppVolumePercent(_currentMedia.SourceAppId, pct))
+            {
+                _volumeService.SetVolumePercent(pct);
+            }
+        }
+        else
+        {
+            _volumeService.SetVolumePercent(pct);
+        }
         VolumePercentText.Text = $"{pct}%";
         VolumeGlyph.Text = pct == 0 ? "\uE74F" : (pct < 40 ? "\uE993" : "\uE767");
     }
 
     private void MuteBtn_Click(object sender, RoutedEventArgs e)
     {
-        _volumeService.ToggleMute();
+        if (_controlAppVolume && _currentMedia.HasSession)
+        {
+            var (handled, _) = _volumeService.ToggleAppMute(_currentMedia.SourceAppId);
+            if (!handled) _volumeService.ToggleMute();
+        }
+        else
+        {
+            _volumeService.ToggleMute();
+        }
         RefreshVolumeFromSystem();
     }
 

@@ -492,6 +492,140 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void LrcParser_ParsesSingleAndMultiTimestampLines()
+    {
+        const string lrc = """
+            [ar:Test Artist]
+            [ti:Test Track]
+            [00:05.50]First line
+            [00:12.00][01:02.250]Chorus line
+            [00:18]Third line
+            """;
+
+        var lines = LrcParser.Parse(lrc);
+        Assert.Equal(4, lines.Count);
+        Assert.Equal("First line", lines[0].Text);
+        Assert.Equal(TimeSpan.FromMilliseconds(5500), lines[0].Timestamp);
+        Assert.Equal("Chorus line", lines[1].Text);
+        Assert.Equal(TimeSpan.FromSeconds(12), lines[1].Timestamp);
+        Assert.Equal("Third line", lines[2].Text);
+        Assert.Equal(TimeSpan.FromSeconds(18), lines[2].Timestamp);
+        Assert.Equal("Chorus line", lines[3].Text);
+        Assert.Equal(new TimeSpan(0, 0, 1, 2, 250), lines[3].Timestamp);
+    }
+
+    [Fact]
+    public void LrcParser_GetWindowAt_TracksPreviousCurrentNextAccurately()
+    {
+        var lines = LrcParser.Parse("""
+            [00:10.00]Line 1
+            [00:20.00]Line 2
+            [00:30.00]Line 3
+            """);
+
+        var before = LrcParser.GetWindowAt(lines, TimeSpan.FromSeconds(3));
+        Assert.True(before.HasSyncedLyrics);
+        Assert.Equal(string.Empty, before.CurrentLine);
+        Assert.Equal("Line 1", before.NextLine);
+
+        var mid = LrcParser.GetWindowAt(lines, TimeSpan.FromSeconds(22));
+        Assert.Equal("Line 1", mid.PreviousLine);
+        Assert.Equal("Line 2", mid.CurrentLine);
+        Assert.Equal("Line 3", mid.NextLine);
+
+        var end = LrcParser.GetWindowAt(lines, TimeSpan.FromSeconds(50));
+        Assert.Equal("Line 2", end.PreviousLine);
+        Assert.Equal("Line 3", end.CurrentLine);
+        Assert.Equal(string.Empty, end.NextLine);
+    }
+
+    [Fact]
+    public void LrcParser_HandlesEmptyAndPlainTextGracefully()
+    {
+        Assert.Empty(LrcParser.Parse(null));
+        Assert.Empty(LrcParser.Parse("Plain text without timestamps"));
+        var emptyWin = LrcParser.GetWindowAt(Array.Empty<LyricLine>(), TimeSpan.FromSeconds(10));
+        Assert.False(emptyWin.HasSyncedLyrics);
+    }
+
+    [Fact]
+    public void AppSettings_RoundTripsV22PropertiesAndDefaults()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_V22_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            var svc = new SettingsService(filePath);
+            Assert.Equal(TaskbarWidgetStyle.Seamless, svc.Current.WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.Standard, svc.Current.WidgetLayout);
+            Assert.True(svc.Current.EnableSyncedLyrics);
+            Assert.True(svc.Current.PreferAppVolume);
+            Assert.False(svc.Current.EnableVolumeOsd);
+
+            svc.Update(s =>
+            {
+                s.WidgetStyle = TaskbarWidgetStyle.GlassPill;
+                s.WidgetLayout = WidgetLayoutStyle.ArtOnly;
+                s.ShowLyricsOnTaskbar = true;
+                s.EnableVolumeOsd = true;
+                s.VolumeOsdPosition = OsdPosition.TopLeft;
+                s.EnableGlobalHotkeys = true;
+                s.AccentMode = AccentColorMode.Fixed;
+                s.CustomAccentHex = "#0078D4";
+            });
+
+            var reloaded = new SettingsService(filePath);
+            Assert.Equal(TaskbarWidgetStyle.GlassPill, reloaded.Current.WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.ArtOnly, reloaded.Current.WidgetLayout);
+            Assert.True(reloaded.Current.ShowLyricsOnTaskbar);
+            Assert.True(reloaded.Current.EnableVolumeOsd);
+            Assert.Equal(OsdPosition.TopLeft, reloaded.Current.VolumeOsdPosition);
+            Assert.True(reloaded.Current.EnableGlobalHotkeys);
+            Assert.Equal(AccentColorMode.Fixed, reloaded.Current.AccentMode);
+            Assert.Equal("#0078D4", reloaded.Current.CustomAccentHex);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void VolumeOsdWindow_ShowsAndLayoutsWithoutCrashing()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_VolTest_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var offscreenWork = new Rect(-20000, -20000, 1920, 1040);
+
+                var volOsd = new VolumeOsdWindow();
+                volOsd.ShowVolume(68, isMuted: false, settings.Current, palette, offscreenWork);
+                volOsd.UpdateLayout();
+                volOsd.ShowVolume(0, isMuted: true, settings.Current, palette, offscreenWork);
+                volOsd.UpdateLayout();
+                volOsd.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void TaskbarTracker_EnumeratesAtLeastOneTaskbar()
     {
         var taskbars = TaskbarTracker.EnumerateTaskbars();

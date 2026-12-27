@@ -17,6 +17,10 @@
     <SolidColorBrush x:Key="FluentPopupBg" Color="#26262B" />
     <SolidColorBrush x:Key="FluentAccent" Color="#1DB954" />
     <SolidColorBrush x:Key="FluentAccentHover" Color="#25CE61" />
+    <LinearGradientBrush x:Key="FluentElevationBorder" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#36FFFFFF" Offset="0.0" />
+        <GradientStop Color="#14FFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
 
     <!-- Windows 11 Toggle Switch (CheckBox) -->
     <Style x:Key="FluentToggleSwitch" TargetType="CheckBox">
@@ -353,6 +357,83 @@
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Windows 11 Fluent 2 ContextMenu -->
+    <Style x:Key="FluentMenuSeparator" TargetType="Separator">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="8,4" />
+        <Setter Property="Background" Value="{DynamicResource FluentBorder}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Background="{TemplateBinding Background}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FluentMenuItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="MenuBd"
+                            Background="Transparent"
+                            CornerRadius="5"
+                            Margin="4,1"
+                            Padding="{TemplateBinding Padding}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{TemplateBinding InputGestureText}"
+                                       Foreground="{DynamicResource FluentTextSecondary}"
+                                       FontSize="11"
+                                       Margin="16,0,0,0"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="MenuBd" Property="Background" Value="{DynamicResource FluentControlHover}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FluentContextMenu" TargetType="ContextMenu">
+        <Setter Property="HasDropShadow" Value="True" />
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Margin="6"
+                            CornerRadius="9"
+                            Background="{DynamicResource FluentPopupBg}"
+                            BorderBrush="{DynamicResource FluentElevationBorder}"
+                            BorderThickness="1"
+                            Padding="0,4">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.34" Color="#000000" />
+                        </Border.Effect>
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

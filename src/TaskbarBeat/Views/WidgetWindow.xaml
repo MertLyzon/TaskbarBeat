@@ -20,17 +20,17 @@
         FontFamily="{DynamicResource UiFont}">
 
     <Window.ContextMenu>
-        <ContextMenu x:Name="WidgetContextMenu" Opened="WidgetContextMenu_Opened">
-            <MenuItem x:Name="CtxPlayPause" Header="Oynat / Duraklat" Click="CtxPlayPause_Click" />
-            <MenuItem x:Name="CtxPrev" Header="Önceki" Click="CtxPrev_Click" />
-            <MenuItem x:Name="CtxNext" Header="Sonraki" Click="CtxNext_Click" />
-            <Separator />
-            <MenuItem x:Name="CtxSwitchSource" Header="Kaynak Değiştir" Click="CtxSwitchSource_Click" />
-            <MenuItem x:Name="CtxOpenApp" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
-            <MenuItem x:Name="CtxDetach" Header="Yüzer Pencereye Ayır" Click="CtxDetach_Click" />
-            <Separator />
-            <MenuItem x:Name="CtxSettings" Header="Ayarlar..." Click="CtxSettings_Click" />
-            <MenuItem x:Name="CtxExit" Header="Çıkış" Click="CtxExit_Click" />
+        <ContextMenu x:Name="WidgetContextMenu" Style="{StaticResource FluentContextMenu}" Opened="WidgetContextMenu_Opened">
+            <MenuItem x:Name="CtxPlayPause" Style="{StaticResource FluentMenuItem}" Header="Oynat / Duraklat" Click="CtxPlayPause_Click" />
+            <MenuItem x:Name="CtxPrev" Style="{StaticResource FluentMenuItem}" Header="Önceki" Click="CtxPrev_Click" />
+            <MenuItem x:Name="CtxNext" Style="{StaticResource FluentMenuItem}" Header="Sonraki" Click="CtxNext_Click" />
+            <Separator Style="{StaticResource FluentMenuSeparator}" />
+            <MenuItem x:Name="CtxSwitchSource" Style="{StaticResource FluentMenuItem}" Header="Kaynak Değiştir" Click="CtxSwitchSource_Click" />
+            <MenuItem x:Name="CtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
+            <MenuItem x:Name="CtxDetach" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="CtxDetach_Click" />
+            <Separator Style="{StaticResource FluentMenuSeparator}" />
+            <MenuItem x:Name="CtxSettings" Style="{StaticResource FluentMenuItem}" Header="Ayarlar..." Click="CtxSettings_Click" />
+            <MenuItem x:Name="CtxExit" Style="{StaticResource FluentMenuItem}" Header="Çıkış" Click="CtxExit_Click" />
         </ContextMenu>
     </Window.ContextMenu>
 
@@ -109,7 +109,7 @@
                 </Grid>
 
                 <!-- Track Title & Artist (with smooth marquee overflow support) -->
-                <Grid Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True">
+                <Grid x:Name="TextColumnGrid" Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />

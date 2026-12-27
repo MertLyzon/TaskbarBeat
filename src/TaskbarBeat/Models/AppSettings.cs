@@ -67,6 +67,22 @@ public enum VisualizerStyle
     SubtleGlow
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum TaskbarWidgetStyle
+{
+    Seamless,
+    GlassPill,
+    SolidCard
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum WidgetLayoutStyle
+{
+    Standard,
+    CompactSingleLine,
+    ArtOnly
+}
+
 public sealed class AppSettings
 {
     public const string AllMonitorsToken = "__ALL__";
@@ -82,6 +98,8 @@ public sealed class AppSettings
     // Taskbar widget layout & monitor
     public string TargetMonitorDevice { get; set; } = string.Empty;
     public TaskbarAlignment Alignment { get; set; } = TaskbarAlignment.Left;
+    public TaskbarWidgetStyle WidgetStyle { get; set; } = TaskbarWidgetStyle.Seamless;
+    public WidgetLayoutStyle WidgetLayout { get; set; } = WidgetLayoutStyle.Standard;
     public int AutoHideDelaySeconds { get; set; } = 5;
     public double WidgetWidth { get; set; } = 248;
     public int LeftOffsetPx { get; set; } = 12;
@@ -102,12 +120,22 @@ public sealed class AppSettings
     public VisualizerStyle VisualizerMode { get; set; } = VisualizerStyle.Bars;
     public double VisualizerSensitivity { get; set; } = 1.25;
 
-    // Track Change Toast & Lock Keys OSD
+    // Synced Lyrics (LRCLIB, 100% Free)
+    public bool EnableSyncedLyrics { get; set; } = true;
+    public bool ShowLyricsOnTaskbar { get; set; } = false;
+
+    // Per-App Volume & Global Hotkeys
+    public bool PreferAppVolume { get; set; } = true;
+    public bool EnableGlobalHotkeys { get; set; } = false;
+
+    // Track Change Toast, Lock Keys OSD & Volume OSD
     public bool EnableTrackToast { get; set; } = true;
     public OsdPosition TrackToastPosition { get; set; } = OsdPosition.TopRight;
     public int TrackToastDurationSeconds { get; set; } = 3;
     public bool EnableLockKeysOsd { get; set; } = true;
     public OsdPosition LockKeysPosition { get; set; } = OsdPosition.BottomCenter;
+    public bool EnableVolumeOsd { get; set; } = false;
+    public OsdPosition VolumeOsdPosition { get; set; } = OsdPosition.BottomCenter;
 
     // App Filter (ignored media sources)
     public List<string> IgnoredApps { get; set; } = [];
@@ -143,6 +171,8 @@ public sealed class AppSettings
         Language = Language,
         TargetMonitorDevice = TargetMonitorDevice,
         Alignment = Alignment,
+        WidgetStyle = WidgetStyle,
+        WidgetLayout = WidgetLayout,
         AutoHideDelaySeconds = AutoHideDelaySeconds,
         WidgetWidth = WidgetWidth,
         LeftOffsetPx = LeftOffsetPx,
@@ -158,11 +188,17 @@ public sealed class AppSettings
         EnableVisualizer = EnableVisualizer,
         VisualizerMode = VisualizerMode,
         VisualizerSensitivity = VisualizerSensitivity,
+        EnableSyncedLyrics = EnableSyncedLyrics,
+        ShowLyricsOnTaskbar = ShowLyricsOnTaskbar,
+        PreferAppVolume = PreferAppVolume,
+        EnableGlobalHotkeys = EnableGlobalHotkeys,
         EnableTrackToast = EnableTrackToast,
         TrackToastPosition = TrackToastPosition,
         TrackToastDurationSeconds = TrackToastDurationSeconds,
         EnableLockKeysOsd = EnableLockKeysOsd,
         LockKeysPosition = LockKeysPosition,
+        EnableVolumeOsd = EnableVolumeOsd,
+        VolumeOsdPosition = VolumeOsdPosition,
         IgnoredApps = IgnoredApps is null ? [] : [.. IgnoredApps],
         ShowProgressBar = ShowProgressBar,
         ScrollLongText = ScrollLongText,
