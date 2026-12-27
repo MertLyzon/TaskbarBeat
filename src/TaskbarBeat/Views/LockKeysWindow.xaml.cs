@@ -92,7 +92,11 @@ public partial class LockKeysWindow : Window
 
         bool hasBackdrop = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
         CardRoot.Background = hasBackdrop
-            ? new SolidColorBrush(Color.FromArgb(palette.IsDark ? (byte)0x3A : (byte)0x44, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x1B : (byte)0xFC))
+            ? new SolidColorBrush(Color.FromArgb(
+                palette.IsDark ? (byte)0xB8 : (byte)0xCC,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x1C : (byte)0xFB))
             : palette.FlyoutBackgroundBrush;
 
         if (_hwnd != IntPtr.Zero)

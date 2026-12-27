@@ -37,7 +37,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="TaskbarBeat" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource FluentTextPrimary}" />
-                        <TextBlock Text="v2.0.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
+                        <TextBlock Text="v2.1.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -117,13 +117,24 @@
                                     <ComboBox x:Name="LanguageCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
-                                <Grid Margin="0,0,0,12">
+                                <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblTheme" Text="Tema" VerticalAlignment="Center" FontSize="12.5" />
                                     <ComboBox x:Name="ThemeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
-                                <CheckBox x:Name="ChkAlbumAccent" Style="{StaticResource FluentToggleSwitch}" Content="Albüm kapağından uyarlanabilir vurgu rengi" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblAccentMode" Text="Vurgu rengi modu" VerticalAlignment="Center" FontSize="12.5" />
+                                    <ComboBox x:Name="AccentModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="LblAccentPreset" Text="Özel vurgu rengi" VerticalAlignment="Center" FontSize="12.5" />
+                                    <ComboBox x:Name="AccentPresetCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                                </Grid>
+
                                 <CheckBox x:Name="ChkAutoStart" Style="{StaticResource FluentToggleSwitch}" Content="Windows açıldığında otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                             </StackPanel>
                         </Border>

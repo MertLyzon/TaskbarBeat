@@ -28,6 +28,8 @@ public partial class App : Application
 
     private string _lastMonitorSetting = string.Empty;
     private string _lastToastedTrackKey = string.Empty;
+    private string? _cachedMediaAccentKey;
+    private Color? _cachedMediaAccentColor;
     private bool _isManuallyHidden;
     private bool _settingsPreviewActive;
 
@@ -39,7 +41,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.0.0 starting...");
+        LoggerService.Info("TaskbarBeat v2.1.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -114,6 +116,7 @@ public partial class App : Application
                     var settings = _settingsService.Current;
                     _visualizerService.Configure(settings.EnableVisualizer, media.HasSession && media.IsPlaying, settings.VisualizerSensitivity);
                     _trayIconService.UpdateState(media, settings, _isManuallyHidden);
+                    _flyoutWindow?.ApplyPalette(ResolveMediaPalette(settings));
                     MaybeShowTrackToast(media, settings);
                 });
             };
@@ -128,18 +131,19 @@ public partial class App : Application
                         _mediaService.CurrentMedia.HasSession && _mediaService.CurrentMedia.IsPlaying,
                         settings.VisualizerSensitivity);
 
-                    var palette = ResolvePalette(settings);
-                    ApplyGlobalFluentResources(palette);
+                    var stablePalette = ResolveStablePalette(settings);
+                    var mediaPalette = ResolveMediaPalette(settings);
+                    ApplyGlobalFluentResources(stablePalette);
                     _trayIconService.UpdateState(_mediaService.CurrentMedia, settings, _isManuallyHidden);
-                    _settingsWindow?.ApplyTheme(palette);
-                    _flyoutWindow?.ApplyPalette(palette);
+                    _settingsWindow?.ApplyTheme(stablePalette);
+                    _flyoutWindow?.ApplyPalette(mediaPalette);
 
                     if (!string.Equals(_lastMonitorSetting, settings.TargetMonitorDevice, StringComparison.OrdinalIgnoreCase))
                     {
                         RebuildWidgetWindows();
                     }
 
-                    _flyoutWindow?.SyncFloatingState(settings, GetPrimaryAnchorDip(), GetPrimaryWorkAreaDip(), palette);
+                    _flyoutWindow?.SyncFloatingState(settings, GetPrimaryAnchorDip(), GetPrimaryWorkAreaDip(), mediaPalette);
                     foreach (var w in _widgetWindows) w.RefreshNow();
                 });
             };
@@ -148,14 +152,14 @@ public partial class App : Application
             {
                 Dispatcher.BeginInvoke(() =>
                 {
-                    var palette = ResolvePalette(_settingsService.Current);
-                    ApplyGlobalFluentResources(palette);
-                    _settingsWindow?.ApplyTheme(palette);
-                    _flyoutWindow?.ApplyPalette(palette);
+                    var stablePalette = ResolveStablePalette(_settingsService.Current);
+                    ApplyGlobalFluentResources(stablePalette);
+                    _settingsWindow?.ApplyTheme(stablePalette);
+                    _flyoutWindow?.ApplyPalette(ResolveMediaPalette(_settingsService.Current));
                 });
             };
 
-            var initialPalette = ResolvePalette(_settingsService.Current);
+            var initialPalette = ResolveStablePalette(_settingsService.Current);
             ApplyGlobalFluentResources(initialPalette);
             _trayIconService.UpdateState(_mediaService.CurrentMedia, _settingsService.Current, _isManuallyHidden);
 
@@ -170,10 +174,10 @@ public partial class App : Application
                     _settingsService.Current,
                     GetPrimaryAnchorDip(),
                     GetPrimaryWorkAreaDip(),
-                    ResolvePalette(_settingsService.Current));
+                    ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.0.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.1.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -345,17 +349,27 @@ public partial class App : Application
         });
     }
 
-    private WidgetPalette ResolvePalette(AppSettings settings)
+    private WidgetPalette ResolveStablePalette(AppSettings settings)
     {
         bool isDark = _themeService?.ResolveIsDark(settings.Theme) ?? true;
-        var accent = isDark ? ColorExtractor.DefaultDarkAccent : ColorExtractor.DefaultLightAccent;
-        if (settings.UseAlbumAccentColor && _mediaService?.CurrentMedia.Thumbnail is { } thumb)
-        {
-            accent = ColorExtractor.ExtractAccentColor(thumb, isDark);
-        }
-
+        var accent = ThemeService.ResolveStableAccentColor(settings, isDark);
         return WidgetPalette.Create(isDark, accent);
     }
+
+    private WidgetPalette ResolveMediaPalette(AppSettings settings)
+    {
+        bool isDark = _themeService?.ResolveIsDark(settings.Theme) ?? true;
+        var media = _mediaService?.CurrentMedia ?? MediaSessionInfo.Empty;
+        var accent = ThemeService.ResolveMediaAccentColor(
+            settings,
+            media,
+            isDark,
+            ref _cachedMediaAccentKey,
+            ref _cachedMediaAccentColor);
+        return WidgetPalette.Create(isDark, accent);
+    }
+
+    private WidgetPalette ResolvePalette(AppSettings settings) => ResolveMediaPalette(settings);
 
     private void ToggleManualVisibility()
     {
@@ -395,7 +409,7 @@ public partial class App : Application
 
             var monitors = TaskbarTracker.EnumerateTaskbars();
             var seenApps = _mediaService?.GetSeenAppNames() ?? Array.Empty<string>();
-            var palette = ResolvePalette(_settingsService.Current);
+            var palette = ResolveStablePalette(_settingsService.Current);
             ApplyGlobalFluentResources(palette);
 
             _settingsWindow = new SettingsWindow(

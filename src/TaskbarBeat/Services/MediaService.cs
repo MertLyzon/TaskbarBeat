@@ -11,6 +11,7 @@ public sealed class MediaService : IDisposable
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly HashSet<string> _seenAppNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SeekReconciliationGuard _seekGuard = new();
     private HashSet<string> _ignoredAppNames = new(StringComparer.OrdinalIgnoreCase);
 
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
@@ -18,6 +19,10 @@ public sealed class MediaService : IDisposable
     private string? _pinnedSessionId;
     private string? _lastTrackKey;
     private BitmapSource? _cachedThumbnail;
+    private string? _lastTimelineTrackKey;
+    private TimeSpan _lastRawTimelinePos = TimeSpan.MinValue;
+    private DateTimeOffset _lastObservedPosUtc = DateTimeOffset.UtcNow;
+    private CancellationTokenSource? _seekReconcileCts;
     private bool _disposed;
 
     public MediaSessionInfo CurrentMedia { get; private set; } = MediaSessionInfo.Empty;
@@ -91,6 +96,7 @@ public sealed class MediaService : IDisposable
             {
                 DetachActiveSession();
                 _activeSession = chosen;
+                _seekGuard.Clear();
                 AttachActiveSession();
             }
 
@@ -98,6 +104,7 @@ public sealed class MediaService : IDisposable
             {
                 _lastTrackKey = null;
                 _cachedThumbnail = null;
+                _seekGuard.Clear();
                 Publish(MediaSessionInfo.Empty);
                 return;
             }
@@ -134,6 +141,7 @@ public sealed class MediaService : IDisposable
         if (nextIdx < 0) nextIdx += sessionList.Count;
 
         _pinnedSessionId = SafeGetSourceId(sessionList[nextIdx]);
+        _seekGuard.Clear();
         await RefreshSessionsAsync();
     }
 
@@ -148,6 +156,7 @@ public sealed class MediaService : IDisposable
     {
         var session = _activeSession;
         if (session is null) return;
+        _seekGuard.Clear();
         try { await session.TrySkipNextAsync(); } catch { }
     }
 
@@ -155,21 +164,82 @@ public sealed class MediaService : IDisposable
     {
         var session = _activeSession;
         if (session is null) return;
+        _seekGuard.Clear();
         try { await session.TrySkipPreviousAsync(); } catch { }
     }
 
-    public async Task SeekAsync(TimeSpan position)
+    public async Task SeekAsync(TimeSpan targetPosition)
     {
         var session = _activeSession;
-        if (session is null) return;
+        var current = CurrentMedia;
+        if (session is null || !current.HasSession || !current.HasValidTimeline) return;
+
+        TimeSpan clamped = targetPosition;
+        if (clamped < current.StartTime) clamped = current.StartTime;
+        if (clamped > current.EndTime) clamped = current.EndTime;
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        _seekGuard.BeginSeek(clamped, now);
+
+        // Immediately publish optimistic position so UI responds crisply without snapping back
+        Publish(current with { Position = clamped, LastUpdatedTime = now });
+
         try
         {
-            await session.TryChangePlaybackPositionAsync(position.Ticks);
-            await RefreshSessionsAsync();
+            bool accepted = await session.TryChangePlaybackPositionAsync(clamped.Ticks);
+            if (!accepted)
+            {
+                LoggerService.Warn($"Player '{current.SourceDisplayName}' returned false for seek to {clamped}.");
+            }
         }
-        catch
+        catch (Exception ex)
         {
+            LoggerService.Warn($"Seek failed for '{current.SourceDisplayName}': {ex.Message}");
         }
+
+        ScheduleSeekReconciliation();
+    }
+
+    public async Task SkipRelativeAsync(TimeSpan delta)
+    {
+        var current = CurrentMedia;
+        if (!current.HasSession || !current.HasValidTimeline) return;
+
+        var live = TimelineCalculator.Compute(
+            current.Position,
+            current.StartTime,
+            current.EndTime,
+            current.LastUpdatedTime,
+            current.IsPlaying,
+            current.PlaybackRate,
+            DateTimeOffset.UtcNow);
+
+        TimeSpan currentAbsolute = current.StartTime + live.Elapsed;
+        TimeSpan target = TimelineCalculator.ComputeRelativeSkip(currentAbsolute, current.StartTime, current.EndTime, delta);
+        await SeekAsync(target);
+    }
+
+    private void ScheduleSeekReconciliation()
+    {
+        _seekReconcileCts?.Cancel();
+        _seekReconcileCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _seekReconcileCts = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(750, cts.Token);
+                if (!_disposed && !cts.IsCancellationRequested)
+                {
+                    await RefreshSessionsAsync();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
     }
 
     public async Task ToggleShuffleAsync()
@@ -325,10 +395,18 @@ public sealed class MediaService : IDisposable
         {
         }
 
+        string trackKey = $"{sourceId}|{title}|{artist}|{album}";
+        bool trackChanged = !string.Equals(trackKey, _lastTrackKey, StringComparison.Ordinal);
+        if (trackChanged)
+        {
+            _seekGuard.Clear();
+        }
+
         TimeSpan position = TimeSpan.Zero;
         TimeSpan startTime = TimeSpan.Zero;
         TimeSpan endTime = TimeSpan.Zero;
-        DateTimeOffset lastUpdated = DateTimeOffset.UtcNow;
+        DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+        DateTimeOffset lastUpdated = nowUtc;
 
         try
         {
@@ -338,16 +416,34 @@ public sealed class MediaService : IDisposable
                 position = timeline.Position;
                 startTime = timeline.StartTime;
                 endTime = timeline.EndTime;
-                lastUpdated = timeline.LastUpdatedTime;
+
+                if (TimelineCalculator.IsValidTimestamp(timeline.LastUpdatedTime, nowUtc))
+                {
+                    lastUpdated = timeline.LastUpdatedTime;
+                }
+                else
+                {
+                    // Many browsers/players leave LastUpdatedTime at WinRT 1601 epoch:
+                    // anchor timestamp locally whenever raw position or track changes.
+                    if (!string.Equals(trackKey, _lastTimelineTrackKey, StringComparison.Ordinal)
+                        || position != _lastRawTimelinePos)
+                    {
+                        _lastTimelineTrackKey = trackKey;
+                        _lastRawTimelinePos = position;
+                        _lastObservedPosUtc = nowUtc;
+                    }
+                    lastUpdated = _lastObservedPosUtc;
+                }
             }
         }
         catch
         {
         }
 
-        string trackKey = $"{sourceId}|{title}|{artist}|{album}";
+        (position, lastUpdated, _) = _seekGuard.Reconcile(position, lastUpdated, nowUtc);
+
         BitmapSource? thumbnail = _cachedThumbnail;
-        if (!string.Equals(trackKey, _lastTrackKey, StringComparison.Ordinal) || (_cachedThumbnail is null && thumbRef is not null))
+        if (trackChanged || (_cachedThumbnail is null && thumbRef is not null))
         {
             _lastTrackKey = trackKey;
             thumbnail = await LoadThumbnailAsync(thumbRef);
@@ -360,6 +456,10 @@ public sealed class MediaService : IDisposable
 
         int activeIdx = allSessions.FindIndex(s =>
             string.Equals(SafeGetSourceId(s), sourceId, StringComparison.OrdinalIgnoreCase));
+
+        bool hasTimeline = endTime > startTime;
+        // Allow seeking on valid non-livestream timelines even when Chromium briefly reports IsPlaybackPositionEnabled=false
+        bool effectiveCanSeek = hasTimeline && (canSeek || (endTime - startTime) < TimeSpan.FromHours(12));
 
         return new MediaSessionInfo(
             HasSession: true,
@@ -375,7 +475,7 @@ public sealed class MediaService : IDisposable
             EndTime: endTime,
             LastUpdatedTime: lastUpdated,
             PlaybackRate: playbackRate,
-            CanSeek: canSeek && endTime > startTime,
+            CanSeek: effectiveCanSeek,
             CanSkipPrevious: canPrev,
             CanSkipNext: canNext,
             CanPlayPause: canPlayPause,
@@ -465,6 +565,8 @@ public sealed class MediaService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _seekReconcileCts?.Cancel();
+        _seekReconcileCts?.Dispose();
 
         DetachActiveSession();
         if (_manager is not null)

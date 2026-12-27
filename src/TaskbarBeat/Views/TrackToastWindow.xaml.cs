@@ -105,7 +105,11 @@ public partial class TrackToastWindow : Window
 
         // Subtle fallback fill when running on older Windows 10 without DWM Acrylic
         CardRoot.Background = _hasNativeBackdrop
-            ? new SolidColorBrush(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x42, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x1B : (byte)0xFC))
+            ? new SolidColorBrush(Color.FromArgb(
+                palette.IsDark ? (byte)0xB8 : (byte)0xCC,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x1C : (byte)0xFB))
             : palette.FlyoutBackgroundBrush;
 
         var radial = new RadialGradientBrush

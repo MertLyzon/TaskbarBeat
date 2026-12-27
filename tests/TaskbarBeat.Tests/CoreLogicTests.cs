@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using TaskbarBeat.Models;
 using TaskbarBeat.Services;
 using TaskbarBeat.Views;
@@ -164,6 +165,152 @@ public sealed class CoreLogicTests
     {
         Assert.Equal("1:05:09", TimelineCalculator.FormatDuration(new TimeSpan(1, 5, 9)));
         Assert.Equal("3:07", TimelineCalculator.FormatDuration(new TimeSpan(0, 3, 7)));
+    }
+
+    [Fact]
+    public void TimelineCalculator_RejectsWinRt1601EpochAndDoesNotJumpToEnd()
+    {
+        var winRtZero = new DateTimeOffset(1601, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 12, 27, 16, 0, 0, TimeSpan.Zero);
+
+        Assert.False(TimelineCalculator.IsValidTimestamp(winRtZero, now));
+
+        var snapshot = TimelineCalculator.Compute(
+            position: TimeSpan.FromSeconds(42),
+            startTime: TimeSpan.Zero,
+            endTime: TimeSpan.FromSeconds(240),
+            lastUpdatedTime: winRtZero,
+            isPlaying: true,
+            playbackRate: 1.0,
+            now: now);
+
+        Assert.True(snapshot.HasValidTimeline);
+        Assert.Equal(TimeSpan.FromSeconds(42), snapshot.Elapsed);
+        Assert.Equal("0:42", snapshot.ElapsedText);
+    }
+
+    [Fact]
+    public void TimelineCalculator_RejectsFutureAndStaleTimestamps()
+    {
+        var now = new DateTimeOffset(2026, 12, 27, 16, 0, 0, TimeSpan.Zero);
+
+        Assert.False(TimelineCalculator.IsValidTimestamp(now.AddSeconds(30), now));
+        Assert.False(TimelineCalculator.IsValidTimestamp(now.AddHours(-24), now));
+        Assert.True(TimelineCalculator.IsValidTimestamp(now.AddSeconds(-2), now));
+
+        var futureSnap = TimelineCalculator.Compute(
+            TimeSpan.FromSeconds(50), TimeSpan.Zero, TimeSpan.FromSeconds(200),
+            now.AddSeconds(30), isPlaying: true, playbackRate: 1.0, now: now);
+        Assert.Equal(TimeSpan.FromSeconds(50), futureSnap.Elapsed);
+
+        var staleSnap = TimelineCalculator.Compute(
+            TimeSpan.FromSeconds(50), TimeSpan.Zero, TimeSpan.FromSeconds(200),
+            now.AddHours(-24), isPlaying: true, playbackRate: 1.0, now: now);
+        Assert.Equal(TimeSpan.FromSeconds(50), staleSnap.Elapsed);
+    }
+
+    [Fact]
+    public void TimelineCalculator_ComputeSeekTargetAndRelativeSkip_ClampsAccurately()
+    {
+        var start = TimeSpan.Zero;
+        var end = TimeSpan.FromSeconds(200);
+
+        Assert.Equal(TimeSpan.Zero, TimelineCalculator.ComputeSeekTarget(start, end, -0.5));
+        Assert.Equal(TimeSpan.FromSeconds(100), TimelineCalculator.ComputeSeekTarget(start, end, 0.5));
+        Assert.Equal(end, TimelineCalculator.ComputeSeekTarget(start, end, 1.5));
+
+        Assert.Equal(TimeSpan.Zero, TimelineCalculator.ComputeRelativeSkip(TimeSpan.FromSeconds(4), start, end, TimeSpan.FromSeconds(-10)));
+        Assert.Equal(TimeSpan.FromSeconds(110), TimelineCalculator.ComputeRelativeSkip(TimeSpan.FromSeconds(100), start, end, TimeSpan.FromSeconds(10)));
+        Assert.Equal(end, TimelineCalculator.ComputeRelativeSkip(TimeSpan.FromSeconds(196), start, end, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public void SeekReconciliationGuard_IgnoresStalePreSeekAndAcceptsSettledPosition()
+    {
+        var guard = new SeekReconciliationGuard(
+            settleWindow: TimeSpan.FromMilliseconds(1000),
+            matchTolerance: TimeSpan.FromSeconds(3));
+
+        var t0 = new DateTimeOffset(2026, 12, 27, 16, 0, 0, TimeSpan.Zero);
+        guard.BeginSeek(TimeSpan.FromSeconds(120), t0);
+
+        // Stale SMTC tick 200ms later still reports old position 30s -> must return optimistic 120s
+        var (pos1, _, usedOpt1) = guard.Reconcile(TimeSpan.FromSeconds(30), t0.AddMilliseconds(200), t0.AddMilliseconds(200));
+        Assert.True(usedOpt1);
+        Assert.Equal(TimeSpan.FromSeconds(120), pos1);
+
+        // Player catches up to 121s -> lock clears and reports actual position
+        var (pos2, _, usedOpt2) = guard.Reconcile(TimeSpan.FromSeconds(121), t0.AddMilliseconds(500), t0.AddMilliseconds(500));
+        Assert.False(usedOpt2);
+        Assert.Equal(TimeSpan.FromSeconds(121), pos2);
+
+        // New seek that never catches up -> after settle window expires, accepts incoming reported position
+        guard.BeginSeek(TimeSpan.FromSeconds(150), t0.AddSeconds(2));
+        var (pos3, _, usedOpt3) = guard.Reconcile(TimeSpan.FromSeconds(60), t0.AddSeconds(4), t0.AddSeconds(4));
+        Assert.False(usedOpt3);
+        Assert.Equal(TimeSpan.FromSeconds(60), pos3);
+    }
+
+    [Fact]
+    public void ThemeService_ColorStability_SystemAndFixedNeverDriftAcrossTracks()
+    {
+        var redThumb = CreateSolidBitmap(220, 40, 40);
+        var blueThumb = CreateSolidBitmap(30, 80, 230);
+
+        var trackA = MediaSessionInfo.Empty with { HasSession = true, SourceAppId = "Spotify", Title = "Song A", Thumbnail = redThumb };
+        var trackB = MediaSessionInfo.Empty with { HasSession = true, SourceAppId = "Chrome", Title = "Video B", Thumbnail = blueThumb };
+        var trackNull = MediaSessionInfo.Empty with { HasSession = true, SourceAppId = "Chrome", Title = "Video B", Thumbnail = null };
+
+        foreach (var mode in new[] { AccentColorMode.System, AccentColorMode.Fixed })
+        {
+            var settings = new AppSettings { AccentMode = mode, CustomAccentHex = "#0078D4" };
+            string? key = null;
+            Color? cached = null;
+
+            Color cA = ThemeService.ResolveMediaAccentColor(settings, trackA, isDark: true, ref key, ref cached);
+            Color cB = ThemeService.ResolveMediaAccentColor(settings, trackB, isDark: true, ref key, ref cached);
+            Color cNull = ThemeService.ResolveMediaAccentColor(settings, trackNull, isDark: true, ref key, ref cached);
+
+            Assert.Equal(cA, cB);
+            Assert.Equal(cA, cNull);
+        }
+    }
+
+    [Fact]
+    public void ThemeService_AlbumArtMode_CachesPerTrackAndRetainsColorOnTransientNullThumbnail()
+    {
+        var redThumb = CreateSolidBitmap(220, 40, 40);
+        var settings = new AppSettings { AccentMode = AccentColorMode.AlbumArt };
+
+        var trackWithArt = MediaSessionInfo.Empty with { HasSession = true, SourceAppId = "Spotify", Title = "Song A", Thumbnail = redThumb };
+        var trackTransientNull = trackWithArt with { Thumbnail = null };
+
+        string? key = null;
+        Color? cached = null;
+
+        Color first = ThemeService.ResolveMediaAccentColor(settings, trackWithArt, isDark: true, ref key, ref cached);
+        Color second = ThemeService.ResolveMediaAccentColor(settings, trackTransientNull, isDark: true, ref key, ref cached);
+
+        Assert.Equal(first, second);
+        Assert.True(first.R > first.G && first.R > first.B);
+    }
+
+    private static BitmapSource CreateSolidBitmap(byte r, byte g, byte b)
+    {
+        const int size = 16;
+        byte[] bgra = new byte[size * size * 4];
+        for (int i = 0; i < size * size; i++)
+        {
+            int idx = i * 4;
+            bgra[idx] = b;
+            bgra[idx + 1] = g;
+            bgra[idx + 2] = r;
+            bgra[idx + 3] = 255;
+        }
+
+        var bmp = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, bgra, size * 4);
+        bmp.Freeze();
+        return bmp;
     }
 
     [Fact]

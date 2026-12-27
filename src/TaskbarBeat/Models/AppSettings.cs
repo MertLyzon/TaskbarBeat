@@ -27,6 +27,14 @@ public enum ThemePreference
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AccentColorMode
+{
+    System,
+    Fixed,
+    AlbumArt
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
 public enum AppLanguage
 {
     Turkish,
@@ -67,6 +75,8 @@ public sealed class AppSettings
     public ControlDisplayMode ControlMode { get; set; } = ControlDisplayMode.OnHover;
     public IdleBehavior IdleMode { get; set; } = IdleBehavior.AutoHide;
     public ThemePreference Theme { get; set; } = ThemePreference.Auto;
+    public AccentColorMode AccentMode { get; set; } = AccentColorMode.System;
+    public string CustomAccentHex { get; set; } = "#1DB954";
     public AppLanguage Language { get; set; } = AppLanguage.Turkish;
 
     // Taskbar widget layout & monitor
@@ -102,8 +112,22 @@ public sealed class AppSettings
     // App Filter (ignored media sources)
     public List<string> IgnoredApps { get; set; } = [];
 
+    // Legacy compatibility property (kept in sync with AccentMode)
+    public bool UseAlbumAccentColor
+    {
+        get => AccentMode == AccentColorMode.AlbumArt;
+        set
+        {
+            // Do not let old v2.0 default (true) override the new stable System default on load;
+            // only honor explicit false when switching away from AlbumArt.
+            if (!value && AccentMode == AccentColorMode.AlbumArt)
+            {
+                AccentMode = AccentColorMode.System;
+            }
+        }
+    }
+
     // Toggles
-    public bool UseAlbumAccentColor { get; set; } = true;
     public bool ShowProgressBar { get; set; } = true;
     public bool ScrollLongText { get; set; } = true;
     public bool HideInFullscreen { get; set; } = true;
@@ -114,6 +138,8 @@ public sealed class AppSettings
         ControlMode = ControlMode,
         IdleMode = IdleMode,
         Theme = Theme,
+        AccentMode = AccentMode,
+        CustomAccentHex = CustomAccentHex,
         Language = Language,
         TargetMonitorDevice = TargetMonitorDevice,
         Alignment = Alignment,
@@ -138,7 +164,6 @@ public sealed class AppSettings
         EnableLockKeysOsd = EnableLockKeysOsd,
         LockKeysPosition = LockKeysPosition,
         IgnoredApps = IgnoredApps is null ? [] : [.. IgnoredApps],
-        UseAlbumAccentColor = UseAlbumAccentColor,
         ShowProgressBar = ShowProgressBar,
         ScrollLongText = ScrollLongText,
         HideInFullscreen = HideInFullscreen,
@@ -148,6 +173,7 @@ public sealed class AppSettings
     public void Clamp()
     {
         TargetMonitorDevice ??= string.Empty;
+        CustomAccentHex = string.IsNullOrWhiteSpace(CustomAccentHex) ? "#1DB954" : CustomAccentHex.Trim();
         IgnoredApps ??= [];
         AutoHideDelaySeconds = Math.Clamp(AutoHideDelaySeconds, 0, 60);
         FloatingOpacity = Math.Clamp(FloatingOpacity, 0.60, 1.00);

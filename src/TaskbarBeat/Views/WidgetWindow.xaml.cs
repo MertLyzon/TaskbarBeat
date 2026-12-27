@@ -34,6 +34,8 @@ public partial class WidgetWindow : Window
     private TaskbarPlacement _lastOwnPlacement;
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette _currentPalette;
+    private string? _cachedAccentTrackKey;
+    private Color? _cachedAccentColor;
     private DateTime _lastPlayingUtc = DateTime.MinValue;
     private bool _isHovered;
     private bool _isManuallyHidden;
@@ -324,12 +326,12 @@ public partial class WidgetWindow : Window
     {
         var settings = _settingsService.Current;
         bool isDark = _themeService.ResolveIsDark(settings.Theme);
-
-        Color accent = isDark ? ColorExtractor.DefaultDarkAccent : ColorExtractor.DefaultLightAccent;
-        if (settings.UseAlbumAccentColor && _currentMedia.Thumbnail is { } thumb)
-        {
-            accent = ColorExtractor.ExtractAccentColor(thumb, isDark);
-        }
+        Color accent = ThemeService.ResolveMediaAccentColor(
+            settings,
+            _currentMedia,
+            isDark,
+            ref _cachedAccentTrackKey,
+            ref _cachedAccentColor);
 
         _currentPalette = WidgetPalette.Create(isDark, accent);
 

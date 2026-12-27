@@ -122,6 +122,15 @@ public partial class SettingsWindow : Window
             _ => 0
         };
 
+        AccentModeCombo.SelectedIndex = s.AccentMode switch
+        {
+            AccentColorMode.Fixed => 1,
+            AccentColorMode.AlbumArt => 2,
+            _ => 0
+        };
+
+        AccentPresetCombo.SelectedIndex = FindPresetIndex(s.CustomAccentHex);
+
         LanguageCombo.SelectedIndex = s.Language == AppLanguage.English ? 1 : 0;
 
         VisualizerStyleCombo.SelectedIndex = s.VisualizerMode switch
@@ -143,7 +152,6 @@ public partial class SettingsWindow : Window
         ToastDurationSlider.Value = s.TrackToastDurationSeconds;
         UpdateSliderReadouts();
 
-        ChkAlbumAccent.IsChecked = s.UseAlbumAccentColor;
         ChkProgressBar.IsChecked = s.ShowProgressBar;
         ChkScrollText.IsChecked = s.ScrollLongText;
         ChkHideFullscreen.IsChecked = s.HideInFullscreen;
@@ -246,6 +254,16 @@ public partial class SettingsWindow : Window
             tr ? "Koyu" : "Dark",
             tr ? "Açık" : "Light");
 
+        RefillCombo(AccentModeCombo,
+            tr ? "Windows Sistem Rengi (Kararlı)" : "Windows System Accent (Stable)",
+            tr ? "Sabit Özel Renk" : "Fixed Custom Color",
+            tr ? "Albüm Kapağına Uyarlı" : "Adaptive Album Art");
+
+        string[] presetLabels = ThemeService.AccentPresets
+            .Select(p => tr ? p.NameTr : p.NameEn)
+            .ToArray();
+        RefillCombo(AccentPresetCombo, presetLabels);
+
         RefillCombo(VisualizerStyleCombo,
             tr ? "Klasik Çubuklar" : "Classic Bars",
             tr ? "Ayna (Ortalı)" : "Mirrored (Center)",
@@ -288,11 +306,12 @@ public partial class SettingsWindow : Window
         TitleGeneral.Text = tr ? "Genel Ayarlar" : "General Settings";
         SubGeneral.Text = tr ? "Tema, dil ve sistem başlangıç tercihleri." : "Theme, language, and startup preferences.";
         LblTheme.Text = tr ? "Tema" : "Theme";
-        ChkAlbumAccent.Content = tr ? "Albüm kapağından uyarlanabilir vurgu rengi" : "Adaptive accent color from album art";
+        LblAccentMode.Text = tr ? "Vurgu rengi modu" : "Accent color mode";
+        LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v2.0 tamamen ücretsiz ve açık kaynaklıdır (MIT). Canlı WASAPI görselleştirici, çoklu ekran, kilit tuşları OSD ve yüzer mini oynatıcı dahildir."
-            : "TaskbarBeat v2.0 is 100% free and open-source (MIT). Includes live WASAPI audio visualizer, multi-monitor support, lock keys OSD, and floating mini-player.";
+            ? "TaskbarBeat v2.1 tamamen ücretsiz ve açık kaynaklıdır (MIT). Kararlı renk modu sayesinde renkler artık şarkı değişince rastgele değişmez; ileri/geri sarma için kaydırıcıyı, -10/+10 sn tuşlarını veya ok tuşlarını kullanabilirsiniz."
+            : "TaskbarBeat v2.1 is 100% free and open-source (MIT). Stable accent mode keeps colors consistent across tracks, with deterministic seeking, -10/+10s skip buttons, and arrow-key scrubbing.";
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
         SubTaskbar.Text = tr ? "Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." : "Changes appear immediately on your taskbar with live preview.";
@@ -381,6 +400,22 @@ public partial class SettingsWindow : Window
         ToastPosCombo.IsEnabled = s.EnableTrackToast;
         ToastDurationSlider.IsEnabled = s.EnableTrackToast;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
+        AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
+    }
+
+    private static int FindPresetIndex(string? hex)
+    {
+        if (!string.IsNullOrWhiteSpace(hex))
+        {
+            for (int i = 0; i < ThemeService.AccentPresets.Length; i++)
+            {
+                if (string.Equals(ThemeService.AccentPresets[i].Hex, hex.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+        }
+        return 0;
     }
 
     private static int FindNearestDelayIndex(int seconds)
@@ -489,6 +524,14 @@ public partial class SettingsWindow : Window
             2 => ThemePreference.Light,
             _ => ThemePreference.Auto
         };
+        updated.AccentMode = AccentModeCombo.SelectedIndex switch
+        {
+            1 => AccentColorMode.Fixed,
+            2 => AccentColorMode.AlbumArt,
+            _ => AccentColorMode.System
+        };
+        int presetIdx = Math.Clamp(AccentPresetCombo.SelectedIndex, 0, ThemeService.AccentPresets.Length - 1);
+        updated.CustomAccentHex = ThemeService.AccentPresets[presetIdx].Hex;
         updated.Language = LanguageCombo.SelectedIndex == 1 ? AppLanguage.English : AppLanguage.Turkish;
         updated.WidgetWidth = Math.Round(WidthSlider.Value);
         updated.LeftOffsetPx = (int)Math.Round(LeftOffsetSlider.Value);
@@ -512,7 +555,6 @@ public partial class SettingsWindow : Window
         updated.EnableLockKeysOsd = ChkEnableLockKeys.IsChecked == true;
         updated.LockKeysPosition = (OsdPosition)Math.Clamp(LockPosCombo.SelectedIndex, 0, 5);
         updated.IgnoredApps = ignored;
-        updated.UseAlbumAccentColor = ChkAlbumAccent.IsChecked == true;
         updated.ShowProgressBar = ChkProgressBar.IsChecked == true;
         updated.ScrollLongText = ChkScrollText.IsChecked == true;
         updated.HideInFullscreen = ChkHideFullscreen.IsChecked == true;

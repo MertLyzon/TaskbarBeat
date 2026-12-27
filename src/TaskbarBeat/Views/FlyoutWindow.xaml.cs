@@ -34,7 +34,7 @@ public partial class FlyoutWindow : Window
     private bool _isFloatingMode;
     private bool _isHovered;
     private bool _isDraggingSlider;
-    private bool _updatingSliderProgrammatically;
+    private double _pendingSeekRatio;
     private bool _updatingVolumeProgrammatically;
 
     public FlyoutWindow(
@@ -302,6 +302,8 @@ public partial class FlyoutWindow : Window
         ApplyIconBtnTheme(SwitchNextBtn, palette);
         ApplyIconBtnTheme(FloatToggleBtn, palette);
         ApplyIconBtnTheme(SettingsBtn, palette);
+        ApplyIconBtnTheme(SkipBackBtn, palette);
+        ApplyIconBtnTheme(SkipFwdBtn, palette);
         ApplyIconBtnTheme(PrevBtn, palette);
         ApplyIconBtnTheme(NextBtn, palette);
         ApplyIconBtnTheme(MuteBtn, palette);
@@ -311,8 +313,13 @@ public partial class FlyoutWindow : Window
     private void ApplyBackdrop(WidgetPalette palette)
     {
         bool hasNative = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
+        // Stronger tint keeps Acrylic frosted glass crisp & prevents background videos from shifting card color
         CardBorder.Background = hasNative
-            ? new SolidColorBrush(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x42, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x1B : (byte)0xFC))
+            ? new SolidColorBrush(Color.FromArgb(
+                palette.IsDark ? (byte)0xB8 : (byte)0xCC,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x18 : (byte)0xF8,
+                palette.IsDark ? (byte)0x1C : (byte)0xFB))
             : palette.FlyoutBackgroundBrush;
     }
 
@@ -411,6 +418,8 @@ public partial class FlyoutWindow : Window
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
         PrevBtn.ToolTip = tr ? "Önceki" : "Previous";
         NextBtn.ToolTip = tr ? "Sonraki" : "Next";
+        SkipBackBtn.ToolTip = tr ? "10 sn geri" : "Back 10s";
+        SkipFwdBtn.ToolTip = tr ? "10 sn ileri" : "Forward 10s";
         PlayPauseBtn.ToolTip = _currentMedia.IsPlaying
             ? (tr ? "Duraklat" : "Pause")
             : (tr ? "Oynat" : "Play");
@@ -575,12 +584,12 @@ public partial class FlyoutWindow : Window
 
         TimelinePanel.Visibility = Visibility.Visible;
         SeekSlider.IsEnabled = _currentMedia.CanSeek;
+        SkipBackBtn.IsEnabled = _currentMedia.CanSeek;
+        SkipFwdBtn.IsEnabled = _currentMedia.CanSeek;
         ElapsedText.Text = snapshot.ElapsedText;
         DurationText.Text = snapshot.DurationText;
 
-        _updatingSliderProgrammatically = true;
         SeekSlider.Value = snapshot.Progress;
-        _updatingSliderProgrammatically = false;
     }
 
     private void CardBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -629,33 +638,79 @@ public partial class FlyoutWindow : Window
         }
     }
 
+    private double ComputeRatioFromMouse(MouseEventArgs e)
+    {
+        double width = SeekSlider.ActualWidth;
+        if (width <= 0) return 0.0;
+        double x = e.GetPosition(SeekSlider).X;
+        return Math.Clamp(x / width, 0.0, 1.0);
+    }
+
+    private void UpdateSeekPreview(double ratio)
+    {
+        _pendingSeekRatio = Math.Clamp(ratio, 0.0, 1.0);
+        SeekSlider.Value = _pendingSeekRatio;
+        if (_currentMedia.HasValidTimeline)
+        {
+            TimeSpan target = TimelineCalculator.ComputeSeekTarget(_currentMedia.StartTime, _currentMedia.EndTime, _pendingSeekRatio);
+            ElapsedText.Text = TimelineCalculator.FormatDuration(target - _currentMedia.StartTime);
+        }
+    }
+
     private void SeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_currentMedia.CanSeek && _currentMedia.HasValidTimeline)
-        {
-            _isDraggingSlider = true;
-        }
+        if (!_currentMedia.CanSeek || !_currentMedia.HasValidTimeline) return;
+
+        _isDraggingSlider = true;
+        UpdateSeekPreview(ComputeRatioFromMouse(e));
+        SeekSlider.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void SeekSlider_PreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingSlider) return;
+        UpdateSeekPreview(ComputeRatioFromMouse(e));
+        e.Handled = true;
     }
 
     private async void SeekSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (!_isDraggingSlider) return;
+        UpdateSeekPreview(ComputeRatioFromMouse(e));
         _isDraggingSlider = false;
+        if (SeekSlider.IsMouseCaptured) SeekSlider.ReleaseMouseCapture();
+        e.Handled = true;
 
-        if (_currentMedia.HasValidTimeline)
-        {
-            TimeSpan duration = _currentMedia.EndTime - _currentMedia.StartTime;
-            TimeSpan target = _currentMedia.StartTime + TimeSpan.FromSeconds(duration.TotalSeconds * SeekSlider.Value);
-            await _mediaService.SeekAsync(target);
-        }
+        await CommitPendingSeekAsync();
     }
 
-    private void SeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    private async void SeekSlider_LostMouseCapture(object sender, MouseEventArgs e)
     {
-        if (_updatingSliderProgrammatically || !_isDraggingSlider || !_currentMedia.HasValidTimeline) return;
-        TimeSpan duration = _currentMedia.EndTime - _currentMedia.StartTime;
-        TimeSpan preview = TimeSpan.FromSeconds(duration.TotalSeconds * SeekSlider.Value);
-        ElapsedText.Text = TimelineCalculator.FormatDuration(preview);
+        if (!_isDraggingSlider) return;
+        _isDraggingSlider = false;
+        await CommitPendingSeekAsync();
+    }
+
+    private async Task CommitPendingSeekAsync()
+    {
+        if (!_currentMedia.HasValidTimeline) return;
+        TimeSpan target = TimelineCalculator.ComputeSeekTarget(_currentMedia.StartTime, _currentMedia.EndTime, _pendingSeekRatio);
+        await _mediaService.SeekAsync(target);
+    }
+
+    private async void SkipBackBtn_Click(object sender, RoutedEventArgs e)
+        => await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(-10));
+
+    private async void SkipFwdBtn_Click(object sender, RoutedEventArgs e)
+        => await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(10));
+
+    private async void TimelinePanel_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_currentMedia.CanSeek || !_currentMedia.HasValidTimeline) return;
+        e.Handled = true;
+        int seconds = e.Delta > 0 ? 5 : -5;
+        await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(seconds));
     }
 
     private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -673,11 +728,21 @@ public partial class FlyoutWindow : Window
         RefreshVolumeFromSystem();
     }
 
-    private void Window_KeyDown(object sender, KeyEventArgs e)
+    private async void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && !_isFloatingMode)
         {
             HideFlyout();
+        }
+        else if (e.Key == Key.Left && _currentMedia.CanSeek && _currentMedia.HasValidTimeline)
+        {
+            e.Handled = true;
+            await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(-5));
+        }
+        else if (e.Key == Key.Right && _currentMedia.CanSeek && _currentMedia.HasValidTimeline)
+        {
+            e.Handled = true;
+            await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(5));
         }
     }
 

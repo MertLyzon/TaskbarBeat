@@ -239,17 +239,47 @@
                         IsHitTestVisible="False"
                         Visibility="Collapsed" />
 
-                <!-- Seekable Timeline -->
-                <StackPanel x:Name="TimelinePanel" Margin="0,0,0,8">
-                    <Slider x:Name="SeekSlider"
-                            Style="{StaticResource SeekSliderStyle}"
-                            Minimum="0"
-                            Maximum="1"
-                            Value="0"
-                            PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown"
-                            PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp"
-                            ValueChanged="SeekSlider_ValueChanged" />
-                    <Grid Margin="1,-2,1,0">
+                <!-- Seekable Timeline with Quick -10s / +10s Skip -->
+                <StackPanel x:Name="TimelinePanel" Margin="0,0,0,8" MouseWheel="TimelinePanel_MouseWheel" Background="Transparent">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button x:Name="SkipBackBtn"
+                                Grid.Column="0"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="24" Height="24"
+                                Margin="0,0,6,0"
+                                Click="SkipBackBtn_Click">
+                            <TextBlock Text="&#xED3C;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                        </Button>
+
+                        <Slider x:Name="SeekSlider"
+                                Grid.Column="1"
+                                Style="{StaticResource SeekSliderStyle}"
+                                Minimum="0"
+                                Maximum="1"
+                                Value="0"
+                                IsMoveToPointEnabled="False"
+                                VerticalAlignment="Center"
+                                PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown"
+                                PreviewMouseMove="SeekSlider_PreviewMouseMove"
+                                PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp"
+                                LostMouseCapture="SeekSlider_LostMouseCapture" />
+
+                        <Button x:Name="SkipFwdBtn"
+                                Grid.Column="2"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="24" Height="24"
+                                Margin="6,0,0,0"
+                                Click="SkipFwdBtn_Click">
+                            <TextBlock Text="&#xED3D;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                        </Button>
+                    </Grid>
+                    <Grid Margin="30,-1,30,0">
                         <TextBlock x:Name="ElapsedText" FontSize="10.5" HorizontalAlignment="Left" Text="0:00" />
                         <TextBlock x:Name="DurationText" FontSize="10.5" HorizontalAlignment="Right" Text="0:00" />
                     </Grid>
