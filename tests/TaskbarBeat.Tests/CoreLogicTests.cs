@@ -55,14 +55,6 @@ public sealed class CoreLogicTests
                 });
             }
 
-            if (!resources.Contains("IconFont"))
-            {
-                resources["IconFont"] = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
-            }
-            if (!resources.Contains("UiFont"))
-            {
-                resources["UiFont"] = new FontFamily("Segoe UI Variable Text, Segoe UI");
-            }
             if (!resources.Contains("FlyoutIconButton"))
             {
                 resources["FlyoutIconButton"] = new Style(typeof(System.Windows.Controls.Button));
@@ -351,7 +343,7 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
-    public void SettingsWindow_ConstructsAndAppliesThemeWithoutCrashing()
+    public void SettingsWindow_ShowsAndLayoutsTemplatesWithoutCrashing()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_UiTest_{Guid.NewGuid():N}");
         string filePath = Path.Combine(tempDir, "settings.json");
@@ -362,9 +354,19 @@ public sealed class CoreLogicTests
             {
                 var settings = new SettingsService(filePath);
                 var monitors = TaskbarTracker.EnumerateTaskbars();
-                var window = new SettingsWindow(settings, monitors);
+                var window = new SettingsWindow(settings, monitors)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
                 window.ApplyTheme(WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent));
+                window.Show();
+                window.UpdateLayout();
                 window.ApplyTheme(WidgetPalette.Create(isDark: false, ColorExtractor.DefaultLightAccent));
+                window.UpdateLayout();
                 window.Close();
             });
         }
@@ -378,7 +380,7 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
-    public void FlyoutWindow_ConstructsAndSwitchesThemeWithoutCrashing()
+    public void FlyoutWindow_ShowsAndLayoutsTemplatesWithoutCrashing()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutTest_{Guid.NewGuid():N}");
         string filePath = Path.Combine(tempDir, "settings.json");
@@ -389,9 +391,17 @@ public sealed class CoreLogicTests
             {
                 using var media = new MediaService();
                 var settings = new SettingsService(filePath);
-                var flyout = new FlyoutWindow(media, settings, () => { }, () => { });
+                var flyout = new FlyoutWindow(media, settings, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    Left = -20000,
+                    Top = -20000
+                };
                 var darkPalette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
                 flyout.ApplyPalette(darkPalette);
+                flyout.Show();
+                flyout.UpdateLayout();
                 flyout.Close();
             });
         }

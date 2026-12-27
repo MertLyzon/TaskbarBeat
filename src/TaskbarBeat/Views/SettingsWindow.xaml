@@ -62,7 +62,7 @@
                             Background="{DynamicResource FluentControlBg}"
                             BorderBrush="{DynamicResource FluentBorder}"
                             BorderThickness="1">
-                        <TextBlock Text="v1.1.0"
+                        <TextBlock Text="v1.1.1"
                                    FontSize="11"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource FluentTextSecondary}" />

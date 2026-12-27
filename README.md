@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-1.1.0.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-1.1.1.exe`** and double-click to install.
    - Includes the .NET 8 runtime (no extra downloads needed)
    - Installs per-user (no admin password required)
    - Supports Turkish & English setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean Uninstall
-2. **Portable ZIP:** Download **`TaskbarBeat-1.1.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-1.1.1-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -78,9 +78,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 1.1.0
+.\scripts\publish.ps1 -Version 1.1.1
 ```
-Outputs both `publish/release/TaskbarBeat-Setup-1.1.0.exe` (via Inno Setup) and `publish/release/TaskbarBeat-1.1.0-win-x64-portable.zip`.
+Outputs both `publish/release/TaskbarBeat-Setup-1.1.1.exe` (via Inno Setup) and `publish/release/TaskbarBeat-1.1.1-win-x64-portable.zip`.
 
 Configuration is persisted automatically at `%AppData%\TaskbarBeat\settings.json`.
 
@@ -91,10 +91,10 @@ Configuration is persisted automatically at `%AppData%\TaskbarBeat\settings.json
 **TaskbarBeat**, Windows 11 görev çubuğunun sol alt köşesindeki (Widgets alanı) boşluğu ücretli uygulamalara gerek kalmadan işlevsel bir **Şimdi Çalıyor** medya çubuğuna dönüştüren ücretsiz ve açık kaynaklı (MIT) bir sistem tepsisi uygulamasıdır.
 
 ### İndirme ve Kurulum
-**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-1.1.0.exe`** dosyasını indirip çift tıklayarak kurabilirsiniz:
+**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-1.1.1.exe`** dosyasını indirip çift tıklayarak kurabilirsiniz:
 - Ekstra .NET kurulumu gerektirmez (her şey tek kurulum dosyasının içindedir).
 - Türkçe kurulum sihirbazı, *Windows ile otomatik başlatma* seçeneği ve temiz kaldırıcı içerir.
-- Kurulumsuz kullanmak isterseniz aynı sayfadan **`TaskbarBeat-1.1.0-win-x64-portable.zip`** dosyasını indirip çalıştırabilirsiniz.
+- Kurulumsuz kullanmak isterseniz aynı sayfadan **`TaskbarBeat-1.1.1-win-x64-portable.zip`** dosyasını indirip çalıştırabilirsiniz.
 
 ### Öne Çıkan Özellikler
 - **Ek kurulum/API gerektirmez:** Windows SMTC üzerinden Spotify, YouTube (Chrome/Edge/Firefox/Brave), Apple Music, VLC ve diğer tüm oynatıcılarla doğrudan çalışır.

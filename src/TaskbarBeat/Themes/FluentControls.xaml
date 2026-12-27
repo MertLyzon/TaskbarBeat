@@ -1,6 +1,10 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
+    <!-- Shared font resources defined inside this dictionary so templates can resolve them -->
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+
     <!-- Dynamic theme brush slots (updated at runtime for Dark/Light auto-sync) -->
     <SolidColorBrush x:Key="FluentBg" Color="#18181B" />
     <SolidColorBrush x:Key="FluentCardBg" Color="#232327" />
@@ -126,7 +130,7 @@
                                             BorderThickness="1"
                                             CornerRadius="6">
                                         <TextBlock Text="&#xE70D;"
-                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontFamily="{DynamicResource IconFont}"
                                                    FontSize="9"
                                                    Foreground="{DynamicResource FluentTextSecondary}"
                                                    HorizontalAlignment="Right"

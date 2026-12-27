@@ -8,9 +8,6 @@
                 <ResourceDictionary Source="Themes/FluentControls.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-            <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
-
             <Style x:Key="WidgetIconButton" TargetType="Button">
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />

@@ -267,6 +267,8 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            _settingsWindow = null;
+            _widgetWindow?.SetSettingsPreviewActive(false);
             LoggerService.Error("Failed to open Settings window.", ex);
             MessageBox.Show(
                 $"Ayarlar penceresi açılamadı:\n{ex.Message}",
