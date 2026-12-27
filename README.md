@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.5.1.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.5.2.exe`** and double-click to install.
    - Self-contained (.NET 8 runtime included — no extra downloads)
    - Per-user installation (no admin UAC prompt required)
    - English & Turkish setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean uninstaller
-2. **Portable ZIP:** Download **`TaskbarBeat-2.5.1-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-2.5.2-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -34,7 +34,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
   - **Smart Auto-Switch Session Engine** — Pausing a pinned player (e.g., YouTube in Chrome) immediately yields back to actively playing background apps (e.g., Spotify), while honoring a brief manual pin hold when inspecting a paused app.
   - Includes **Sleep Timer** (`15 / 30 / 45 / 60 min` auto-pause with live countdown), **Copy Track Info**, **Album Art Hover Zoom**, **Shuffle**, **Repeat (Off / All / One)**, seekable timeline (`-10s / +10s`), and **Master / Per-App Volume slider & Mute**.
   - Click the top-right **Pin / Unpin** button to pop it out into a draggable, always-on-top **Floating Mini-Player** anywhere across your monitors (with saved position and configurable opacity).
-- **Inline Taskbar "Now Playing" Capsule (`Taskbar Inline` — Default)** — Focus-safe Fluent 2 Acrylic capsule with an animated countdown bar that glides directly into the unoccupied right-side taskbar safe zone between app icons and the system tray (automatically flipping left if your widget is right-aligned, with zero desktop obstruction and zero overlap with tray icons or Windows extensions). Also supports `Above Widget (Smart)` and all 6 screen corners, custom duration, right-click dismiss, and live preview.
+- **Inline Taskbar "Now Playing" Capsule (`Taskbar Inline` — Default)** — Focus-safe Fluent 2 Acrylic capsule with an animated countdown bar that expands outward directly beside your widget toward the center of the taskbar (**Left → Right** stopping strictly left of the Start button; **Right → Left** stopping strictly right of centered app icons) with zero desktop obstruction and zero overlap with tray icons or Windows extensions. Falls back cleanly to the opposite empty zone or `Above Widget (Smart)` when crowded.
 - **Lock Keys OSD** — Native Windows 11 Acrylic pill indicator when toggling **Caps Lock**, **Num Lock**, or **Scroll Lock** (6 screen positions + live preview).
 - **Native Windows 11 Seamless Blending (TranslucentTB / Windhawk / RoundedTB Friendly)** — Transparent-until-hovered `Seamless` style by default, plus `Glass Pill` and `Solid Card`; `Standard`, `Compact Single-Line`, and `Art Only` layouts; WinUI 3 elevation borders & full Fluent 2 Dark/Light right-click context menu.
 - **100% Free Live Synced Lyrics (LRCLIB)** — Real-time 3-line synced lyrics panel inside the media flyout plus optional live lyric subtitle right on the taskbar widget!
@@ -75,9 +75,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 2.5.1
+.\scripts\publish.ps1 -Version 2.5.2
 ```
-Outputs `publish/release/TaskbarBeat-Setup-2.5.1.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.5.1-win-x64-portable.zip`.
+Outputs `publish/release/TaskbarBeat-Setup-2.5.2.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.5.2-win-x64-portable.zip`.
 
 ---
 

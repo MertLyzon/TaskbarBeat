@@ -246,7 +246,7 @@ public sealed class TaskbarTracker : IDisposable
         EnsureTaskbarCache();
         if (_cachedTaskbars.Count == 0)
         {
-            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: true, DpiScale: 1.0), IntPtr.Zero);
+            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, ExpandsRight: true, DpiScale: 1.0), IntPtr.Zero);
         }
 
         MonitorTaskbarInfo target = _cachedTaskbars.FirstOrDefault(t =>
@@ -262,7 +262,7 @@ public sealed class TaskbarTracker : IDisposable
                         || zone.TaskbarRect.Top >= target.MonitorRect.Bottom - 2;
         if (isHidden)
         {
-            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: true, DpiScale: zone.DpiScale), target.TaskbarHwnd);
+            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, ExpandsRight: true, DpiScale: zone.DpiScale), target.TaskbarHwnd);
         }
 
         return (TaskbarLayoutSolver.SolveInlineToast(zone, settings), target.TaskbarHwnd);
@@ -470,8 +470,8 @@ public sealed class TaskbarTracker : IDisposable
     {
         if (position == OsdPosition.TaskbarInline)
         {
-            var inlineFallback = alignment == TaskbarAlignment.Right ? OsdPosition.BottomLeft : OsdPosition.BottomRight;
-            return ComputeOsdPosition(inlineFallback, widthDip, heightDip, workAreaDip, margin);
+            // When inline slot does not fit (e.g. crowded taskbar), fall back cleanly above the widget
+            return ComputeTrackToastPosition(OsdPosition.AboveWidget, alignment, widthDip, heightDip, workAreaDip, widgetAnchorDip, margin);
         }
 
         if (position != OsdPosition.AboveWidget)

@@ -131,8 +131,9 @@ public partial class TrackToastWindow : Window
             Top = pos.Y;
         }
 
+        // Left widget expands RIGHT (-14 -> 0); right widget expands LEFT (+14 -> 0)
         var (startX, startY) = useInline
-            ? (inlineLayout!.Value.PlacedOnRightSide ? (14.0, 0.0) : (-14.0, 0.0))
+            ? (inlineLayout!.Value.ExpandsRight ? (-14.0, 0.0) : (14.0, 0.0))
             : GetSlideStartOffset(settings.TrackToastPosition);
 
         ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);

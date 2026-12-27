@@ -1640,7 +1640,7 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_PlacesInRightSafeZoneWithZeroOverlap()
+    public void TaskbarLayoutSolver_SolveInlineToast_LeftWidgetExpandsRightBeforeStartButton()
     {
         var zone = new TaskbarZoneSnapshot(
             TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
@@ -1650,18 +1650,19 @@ public sealed class CoreLogicTests
             DpiScale: 1.0,
             IsSecondary: false);
 
-        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248 };
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248, LeftOffsetPx = 12 };
+        var widget = TaskbarLayoutSolver.Solve(zone, settings);
         var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
 
         Assert.True(solved.FitsInline);
-        Assert.True(solved.PlacedOnRightSide);
-        Assert.True(solved.LeftPx >= 1459 + 12, $"Overlapped app icons: Left={solved.LeftPx}");
-        Assert.True(solved.LeftPx + solved.WidthPx <= 2238 - 12, $"Overlapped TrayNotifyWnd: Right={solved.LeftPx + solved.WidthPx}");
+        Assert.True(solved.ExpandsRight);
+        Assert.Equal(widget.LeftPx + widget.WidthPx + 8, solved.LeftPx);
+        Assert.True(solved.LeftPx + solved.WidthPx <= 970 - 12, $"Overlapped Start button: Right={solved.LeftPx + solved.WidthPx}");
         Assert.InRange(solved.TopPx, 1392, 1440 - solved.HeightPx);
     }
 
     [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_FlipsToLeftWhenWidgetIsRightAligned()
+    public void TaskbarLayoutSolver_SolveInlineToast_RightWidgetExpandsLeftAfterAppIcons()
     {
         var zone = new TaskbarZoneSnapshot(
             TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
@@ -1671,18 +1672,37 @@ public sealed class CoreLogicTests
             DpiScale: 1.0,
             IsSecondary: false);
 
-        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 248 };
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 248, LeftOffsetPx = 12 };
+        var widget = TaskbarLayoutSolver.Solve(zone, settings);
         var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
 
         Assert.True(solved.FitsInline);
-        Assert.False(solved.PlacedOnRightSide);
-        Assert.True(solved.LeftPx >= 8);
-        Assert.True(solved.LeftPx + solved.WidthPx <= 970 - 12);
+        Assert.False(solved.ExpandsRight);
+        Assert.Equal(widget.LeftPx - 8, solved.LeftPx + solved.WidthPx);
+        Assert.True(solved.LeftPx >= 1459 + 12, $"Overlapped app icons: Left={solved.LeftPx}");
+        Assert.InRange(solved.TopPx, 1392, 1440 - solved.HeightPx);
     }
 
     [Fact]
-    public void TaskbarLayoutSolver_SolveInlineToast_FallsBackWhenTaskbarCrowded()
+    public void TaskbarLayoutSolver_SolveInlineToast_FallsBackToOppositeSideOrFloatingWhenCrowded()
     {
+        // Left side only has ~320px total, widget takes 248px -> inline falls back to empty right side
+        var narrowLeft = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
+            StartRect: new PixelRect(340, 1032, 385, 1080),
+            TaskListRect: new PixelRect(385, 1032, 780, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var leftSettings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248, LeftOffsetPx = 12 };
+        var opposite = TaskbarLayoutSolver.SolveInlineToast(narrowLeft, leftSettings);
+        Assert.True(opposite.FitsInline);
+        Assert.False(opposite.ExpandsRight);
+        Assert.True(opposite.LeftPx >= 780 + 12);
+        Assert.True(opposite.LeftPx + opposite.WidthPx <= 1600 - 12);
+
+        // Both sides crowded -> Falls back to AboveWidget (FitsInline = false)
         var crowded = new TaskbarZoneSnapshot(
             TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
             StartRect: new PixelRect(100, 1032, 148, 1080),
@@ -1691,8 +1711,7 @@ public sealed class CoreLogicTests
             DpiScale: 1.0,
             IsSecondary: false);
 
-        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248 };
-        var solved = TaskbarLayoutSolver.SolveInlineToast(crowded, settings);
+        var solved = TaskbarLayoutSolver.SolveInlineToast(crowded, leftSettings);
         Assert.False(solved.FitsInline);
     }
 
@@ -1710,12 +1729,12 @@ public sealed class CoreLogicTests
                 var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
                 var workArea = new Rect(-20000, -21000, 2560, 1392);
                 var inlineLayout = new SolvedInlineToastLayout(
-                    LeftPx: -18082,
+                    LeftPx: -19728,
                     TopPx: -19604,
                     WidthPx: 308,
                     HeightPx: 40,
                     FitsInline: true,
-                    PlacedOnRightSide: true,
+                    ExpandsRight: true,
                     DpiScale: 1.0);
 
                 var toast = new TrackToastWindow(() => { });
