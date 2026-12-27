@@ -345,7 +345,7 @@ public partial class SettingsWindow : Window
             ? "TaskbarBeat v2.2 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel (şeffaf) görev çubuğu uyumu, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
             : "TaskbarBeat v2.2 is 100% free and open-source (MIT). Includes native seamless taskbar blending, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.2.1" : "Current version: v2.2.1";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.3.0" : "Current version: v2.3.0";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
@@ -448,6 +448,41 @@ public partial class SettingsWindow : Window
         WidgetStyleCombo.IsEnabled = !floating;
         WidgetLayoutCombo.IsEnabled = !floating;
         AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
+        UpdateSafeZoneStatus(s);
+    }
+
+    private void UpdateSafeZoneStatus(AppSettings s)
+    {
+        if (SafeZoneStatusText is null) return;
+        bool tr = s.Language == AppLanguage.Turkish;
+        if (s.IsFloatingMode)
+        {
+            SafeZoneStatusText.Text = tr
+                ? "Yüzer pencere modu aktif — ekranlar arasında serbestçe sürükleyebilirsiniz."
+                : "Floating window mode active — drag freely across displays.";
+            return;
+        }
+
+        try
+        {
+            using var tracker = new TaskbarTracker();
+            var p = tracker.ComputePlacementForMonitor(s, s.TargetMonitorDevice);
+            int availDip = (int)Math.Round(p.AvailableZoneWidthPx / Math.Max(0.5, p.DpiScale));
+            int trayDip = (int)Math.Round(p.TrayReservedWidthPx / Math.Max(0.5, p.DpiScale));
+            string status = p.FitsCleanly
+                ? (tr ? "Çakışma yok ✓" : "Zero overlap ✓")
+                : (tr ? "Alan dar — otomatik gizlenebilir" : "Tight space — auto-hide active");
+            string fallback = p.UsedFallbackSide
+                ? (tr ? " • Sağ alana alındı" : " • Auto-flipped right")
+                : string.Empty;
+            SafeZoneStatusText.Text = tr
+                ? $"Güvenli alan: {availDip} px • Tepsi: {trayDip} px • {status}{fallback}"
+                : $"Safe zone: {availDip} px • Tray: {trayDip} px • {status}{fallback}";
+        }
+        catch
+        {
+            SafeZoneStatusText.Text = tr ? "Güvenli alan hazır" : "Safe zone ready";
+        }
     }
 
     private static int FindPresetIndex(string? hex)

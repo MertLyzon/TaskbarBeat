@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
 
@@ -43,7 +44,12 @@ public readonly record struct TaskbarPlacement(
     bool IsFullscreenOccluded,
     IntPtr TargetTaskbarHwnd,
     PixelRect MonitorWorkRect,
-    string DeviceName);
+    string DeviceName,
+    WidgetLayoutStyle EffectiveLayout,
+    bool FitsCleanly,
+    bool UsedFallbackSide,
+    int AvailableZoneWidthPx,
+    int TrayReservedWidthPx);
 
 public sealed class TaskbarTracker : IDisposable
 {
@@ -61,9 +67,11 @@ public sealed class TaskbarTracker : IDisposable
     private readonly DispatcherTimer _watchdogTimer;
     private readonly uint _ownProcessId;
     private readonly Dictionary<IntPtr, NativeMethods.RECT> _lastAppliedRects = new();
+    private List<MonitorTaskbarInfo> _cachedTaskbars = [];
     private IntPtr _foregroundHook;
     private IntPtr _minimizeEndHook;
     private NativeMethods.WinEventDelegate? _winEventDelegate;
+    private bool _cacheDirty = true;
     private bool _disposed;
 
     public TaskbarPlacement LastPlacement { get; private set; }
@@ -75,9 +83,12 @@ public sealed class TaskbarTracker : IDisposable
 
         _watchdogTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(350)
+            Interval = TimeSpan.FromMilliseconds(500)
         };
         _watchdogTimer.Tick += (_, _) => RaiseRefresh();
+
+        SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
     }
 
     public void Start()
@@ -106,6 +117,8 @@ public sealed class TaskbarTracker : IDisposable
 
         _watchdogTimer.Start();
     }
+
+    public void InvalidateCache() => _cacheDirty = true;
 
     public static IReadOnlyList<MonitorTaskbarInfo> EnumerateTaskbars()
     {
@@ -165,8 +178,9 @@ public sealed class TaskbarTracker : IDisposable
 
     public TaskbarPlacement ComputePlacementForMonitor(AppSettings settings, string? specificDeviceName)
     {
-        var taskbars = EnumerateTaskbars();
-        if (taskbars.Count == 0)
+        EnsureTaskbarCache();
+
+        if (_cachedTaskbars.Count == 0)
         {
             LastPlacement = new TaskbarPlacement(
                 0, 0, 248, 38, 1.0,
@@ -174,52 +188,139 @@ public sealed class TaskbarTracker : IDisposable
                 IsFullscreenOccluded: false,
                 TargetTaskbarHwnd: IntPtr.Zero,
                 MonitorWorkRect: new PixelRect(0, 0, 1920, 1040),
-                DeviceName: string.Empty);
+                DeviceName: string.Empty,
+                EffectiveLayout: settings.WidgetLayout,
+                FitsCleanly: false,
+                UsedFallbackSide: false,
+                AvailableZoneWidthPx: 0,
+                TrayReservedWidthPx: 0);
             return LastPlacement;
         }
 
-        MonitorTaskbarInfo target = taskbars.FirstOrDefault(t =>
+        MonitorTaskbarInfo target = _cachedTaskbars.FirstOrDefault(t =>
             !string.IsNullOrWhiteSpace(specificDeviceName)
             && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal)
             && string.Equals(t.DeviceName, specificDeviceName, StringComparison.OrdinalIgnoreCase))
-            ?? taskbars.FirstOrDefault(t => t.IsPrimary)
-            ?? taskbars[0];
+            ?? _cachedTaskbars.FirstOrDefault(t => t.IsPrimary)
+            ?? _cachedTaskbars[0];
+
+        // Refresh only this taskbar's live rect & child safe zones (very fast!)
+        var zone = MeasureTaskbarZones(target);
+        bool isHidden = !NativeMethods.IsWindowVisible(target.TaskbarHwnd)
+                        || zone.TaskbarRect.Height < 10
+                        || zone.TaskbarRect.Top >= target.MonitorRect.Bottom - 2;
 
         bool isFullscreen = settings.HideInFullscreen && IsFullscreenActiveOnMonitor(target.MonitorHandle, target.MonitorRect);
 
-        double dpiScale = target.DpiScale > 0 ? target.DpiScale : 1.0;
-        int taskbarHeight = Math.Max(24, target.TaskbarRect.Height);
-        int widgetHeight = Math.Min(taskbarHeight - 4, (int)Math.Round(38 * dpiScale));
-        if (widgetHeight < 20) widgetHeight = Math.Max(20, taskbarHeight - 2);
-
-        double desiredDipWidth = settings.WidgetLayout == WidgetLayoutStyle.ArtOnly ? 44 : settings.WidgetWidth;
-        int widgetWidth = (int)Math.Round(desiredDipWidth * dpiScale);
-        int maxAllowedWidth = Math.Max(160, target.TaskbarRect.Width / 3);
-        widgetWidth = Math.Min(widgetWidth, maxAllowedWidth);
-
-        int offsetPx = (int)Math.Round(settings.LeftOffsetPx * dpiScale);
-        int leftPx = settings.Alignment == TaskbarAlignment.Right
-            ? target.TaskbarRect.Right - widgetWidth - Math.Max(offsetPx, (int)Math.Round(220 * dpiScale))
-            : target.TaskbarRect.Left + offsetPx;
-
-        leftPx = Math.Clamp(leftPx, target.TaskbarRect.Left + 2, Math.Max(target.TaskbarRect.Left + 2, target.TaskbarRect.Right - widgetWidth - 2));
-
-        int topPx = target.TaskbarRect.Top + ((taskbarHeight - widgetHeight) / 2) + (int)Math.Round(settings.VerticalOffsetPx * dpiScale);
+        var solved = TaskbarLayoutSolver.Solve(zone, settings);
 
         var placement = new TaskbarPlacement(
-            LeftPx: leftPx,
-            TopPx: topPx,
-            WidthPx: widgetWidth,
-            HeightPx: widgetHeight,
-            DpiScale: dpiScale,
-            IsTaskbarHidden: target.IsTaskbarHidden,
+            LeftPx: solved.LeftPx,
+            TopPx: solved.TopPx,
+            WidthPx: solved.WidthPx,
+            HeightPx: solved.HeightPx,
+            DpiScale: zone.DpiScale,
+            IsTaskbarHidden: isHidden,
             IsFullscreenOccluded: isFullscreen,
             TargetTaskbarHwnd: target.TaskbarHwnd,
             MonitorWorkRect: target.WorkRect,
-            DeviceName: target.DeviceName);
+            DeviceName: target.DeviceName,
+            EffectiveLayout: solved.EffectiveLayout,
+            FitsCleanly: solved.FitsCleanly,
+            UsedFallbackSide: solved.UsedFallbackSide,
+            AvailableZoneWidthPx: solved.AvailableZoneWidthPx,
+            TrayReservedWidthPx: solved.TrayReservedWidthPx);
 
         LastPlacement = placement;
         return placement;
+    }
+
+    private void EnsureTaskbarCache()
+    {
+        bool needsRefresh = _cacheDirty || _cachedTaskbars.Count == 0;
+        if (!needsRefresh)
+        {
+            foreach (var tb in _cachedTaskbars)
+            {
+                if (!NativeMethods.IsWindow(tb.TaskbarHwnd))
+                {
+                    // Explorer restarted — force fresh HWND discovery
+                    needsRefresh = true;
+                    _lastAppliedRects.Clear();
+                    break;
+                }
+            }
+        }
+
+        if (needsRefresh)
+        {
+            _cachedTaskbars = EnumerateTaskbars().ToList();
+            _cacheDirty = false;
+        }
+    }
+
+    private static TaskbarZoneSnapshot MeasureTaskbarZones(MonitorTaskbarInfo target)
+    {
+        PixelRect trayBounds = target.TaskbarRect;
+        if (NativeMethods.GetWindowRect(target.TaskbarHwnd, out var liveTray))
+        {
+            trayBounds = PixelRect.FromNative(liveTray);
+        }
+
+        uint dpi = NativeMethods.GetDpiForWindow(target.TaskbarHwnd);
+        double dpiScale = dpi > 0 ? dpi / 96.0 : target.DpiScale;
+
+        PixelRect? startRect = null;
+        PixelRect? taskListRect = null;
+        PixelRect? trayNotifyRect = null;
+
+        NativeMethods.EnumChildWindows(target.TaskbarHwnd, (ch, _) =>
+        {
+            string cls = NativeMethods.GetWindowClassName(ch);
+            if (cls is not ("Start" or "TrayNotifyWnd" or "ReBarWindow32" or "MSTaskSwWClass" or "MSTaskListWClass"))
+            {
+                return true;
+            }
+
+            if (!NativeMethods.GetWindowRect(ch, out var cr))
+            {
+                return true;
+            }
+
+            var pr = PixelRect.FromNative(cr);
+            if (pr.Width <= 0 || pr.Height <= 0 || pr.Width >= trayBounds.Width)
+            {
+                return true;
+            }
+
+            switch (cls)
+            {
+                case "Start":
+                    startRect = pr;
+                    break;
+                case "TrayNotifyWnd":
+                    trayNotifyRect = pr;
+                    break;
+                case "ReBarWindow32":
+                case "MSTaskSwWClass":
+                case "MSTaskListWClass":
+                    if (!taskListRect.HasValue || pr.Width > taskListRect.Value.Width)
+                    {
+                        taskListRect = pr;
+                    }
+                    break;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+
+        return new TaskbarZoneSnapshot(
+            TaskbarRect: trayBounds,
+            StartRect: startRect,
+            TaskListRect: taskListRect,
+            TrayNotifyRect: trayNotifyRect,
+            DpiScale: dpiScale,
+            IsSecondary: !target.IsPrimary);
     }
 
     public static Rect ToAnchorDipRect(TaskbarPlacement placement)
@@ -355,6 +456,21 @@ public sealed class TaskbarTracker : IDisposable
                && fgRect.Bottom >= monitorRect.Bottom - 1;
     }
 
+    private void OnSystemDisplayChanged(object? sender, EventArgs e)
+    {
+        InvalidateCache();
+        RaiseRefresh();
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+        {
+            InvalidateCache();
+            RaiseRefresh();
+        }
+    }
+
     private void OnWinEvent(
         IntPtr hWinEventHook,
         uint eventType,
@@ -378,6 +494,9 @@ public sealed class TaskbarTracker : IDisposable
         if (_disposed) return;
         _disposed = true;
         _watchdogTimer.Stop();
+
+        SystemEvents.DisplaySettingsChanged -= OnSystemDisplayChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
 
         if (_foregroundHook != IntPtr.Zero)
         {

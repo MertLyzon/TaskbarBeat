@@ -46,7 +46,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.2.1 starting...");
+        LoggerService.Info("TaskbarBeat v2.3.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -217,7 +217,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.2.1 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.3.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {

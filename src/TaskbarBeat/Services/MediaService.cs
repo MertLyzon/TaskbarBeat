@@ -504,7 +504,7 @@ public sealed class MediaService : IDisposable
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = 128;
+            image.DecodePixelWidth = 96;
             image.StreamSource = ms;
             image.EndInit();
             image.Freeze();

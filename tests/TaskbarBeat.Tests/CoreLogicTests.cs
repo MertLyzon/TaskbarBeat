@@ -815,6 +815,133 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void TaskbarLayoutSolver_RightAligned_NeverOverlapsWideSystemTray()
+    {
+        // Mirrors user's real primary monitor: 2560x48, Start=948..993, ReBar=993..1437, TrayNotifyWnd=2206..2560 (354px!)
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+            StartRect: new PixelRect(948, 1392, 993, 1440),
+            TaskListRect: new PixelRect(993, 1392, 1437, 1440),
+            TrayNotifyRect: new PixelRect(2206, 1392, 2560, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings
+        {
+            Alignment = TaskbarAlignment.Right,
+            WidgetWidth = 248,
+            LeftOffsetPx = 0
+        };
+
+        var solved = TaskbarLayoutSolver.Solve(zone, settings);
+        Assert.True(solved.FitsCleanly);
+        Assert.False(solved.UsedFallbackSide);
+        Assert.Equal(354, solved.TrayReservedWidthPx);
+        Assert.True(solved.LeftPx >= 1437 + 8, $"Overlapped app icons: LeftPx={solved.LeftPx}");
+        Assert.True(solved.LeftPx + solved.WidthPx <= 2206 - 8, $"Overlapped TrayNotifyWnd: Right={solved.LeftPx + solved.WidthPx}");
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_LeftAligned_NeverOverlapsCenteredStartButton()
+    {
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+            StartRect: new PixelRect(948, 1392, 993, 1440),
+            TaskListRect: new PixelRect(993, 1392, 1437, 1440),
+            TrayNotifyRect: new PixelRect(2206, 1392, 2560, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings
+        {
+            Alignment = TaskbarAlignment.Left,
+            WidgetWidth = 248,
+            LeftOffsetPx = 12
+        };
+
+        var solved = TaskbarLayoutSolver.Solve(zone, settings);
+        Assert.True(solved.FitsCleanly);
+        Assert.False(solved.UsedFallbackSide);
+        Assert.True(solved.LeftPx >= 4);
+        Assert.True(solved.LeftPx + solved.WidthPx <= 948 - 8);
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_LeftAlignedTaskbarIcons_AutoFlipsToRightSafeZone()
+    {
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
+            StartRect: new PixelRect(0, 1032, 48, 1080),
+            TaskListRect: new PixelRect(48, 1032, 620, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings
+        {
+            Alignment = TaskbarAlignment.Left,
+            WidgetWidth = 248,
+            LeftOffsetPx = 12
+        };
+
+        var solved = TaskbarLayoutSolver.Solve(zone, settings);
+        Assert.True(solved.FitsCleanly);
+        Assert.True(solved.UsedFallbackSide);
+        Assert.True(solved.LeftPx >= 620 + 8);
+        Assert.True(solved.LeftPx + solved.WidthPx <= 1600 - 8);
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_CrowdedTaskbar_ShrinksThenFallsBackToArtOnly()
+    {
+        var tightZone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
+            StartRect: new PixelRect(0, 1032, 48, 1080),
+            TaskListRect: new PixelRect(48, 1032, 1400, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 280 };
+        var shrunk = TaskbarLayoutSolver.Solve(tightZone, settings);
+        Assert.True(shrunk.FitsCleanly);
+        Assert.True(shrunk.WidthPx <= shrunk.AvailableZoneWidthPx);
+        Assert.Equal(WidgetLayoutStyle.Standard, shrunk.EffectiveLayout);
+
+        var ultraTightZone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
+            StartRect: new PixelRect(0, 1032, 48, 1080),
+            TaskListRect: new PixelRect(48, 1032, 1520, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var artOnly = TaskbarLayoutSolver.Solve(ultraTightZone, settings);
+        Assert.True(artOnly.FitsCleanly);
+        Assert.Equal(WidgetLayoutStyle.ArtOnly, artOnly.EffectiveLayout);
+        Assert.Equal(44, artOnly.WidthPx);
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_SecondaryMonitor_ReservesClockSpace()
+    {
+        // Mirrors user's real secondary monitor: 2560..4480 (1920px wide), no TrayNotifyWnd child
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(2560, 1284, 4480, 1332),
+            StartRect: new PixelRect(3188, 1284, 3233, 1332),
+            TaskListRect: new PixelRect(3233, 1284, 3677, 1332),
+            TrayNotifyRect: null,
+            DpiScale: 1.0,
+            IsSecondary: true);
+
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 248, LeftOffsetPx = 0 };
+        var solved = TaskbarLayoutSolver.Solve(zone, settings);
+        Assert.True(solved.FitsCleanly);
+        Assert.Equal(116, solved.TrayReservedWidthPx);
+        Assert.True(solved.LeftPx + solved.WidthPx <= 4480 - 116 - 8);
+    }
+
+    [Fact]
     public void TaskbarTracker_EnumeratesAtLeastOneTaskbar()
     {
         var taskbars = TaskbarTracker.EnumerateTaskbars();

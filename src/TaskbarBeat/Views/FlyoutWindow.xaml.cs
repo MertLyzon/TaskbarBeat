@@ -65,6 +65,7 @@ public partial class FlyoutWindow : Window
             FlyoutVisualizerCanvas.Children.Add(r);
         }
 
+        int volumeTickCounter = 0;
         _timelineTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(250)
@@ -72,7 +73,12 @@ public partial class FlyoutWindow : Window
         _timelineTimer.Tick += (_, _) =>
         {
             UpdateTimeline();
-            RefreshVolumeFromSystem();
+            // Throttle COM/Process audio session polling to every ~1.25s
+            if (++volumeTickCounter >= 5)
+            {
+                volumeTickCounter = 0;
+                RefreshVolumeFromSystem();
+            }
         };
 
         _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)

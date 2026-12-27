@@ -37,7 +37,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="TaskbarBeat" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource FluentTextPrimary}" />
-                        <TextBlock Text="v2.2.1 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
+                        <TextBlock Text="v2.3.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -152,7 +152,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.2.1" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.3.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
                             </Grid>
@@ -207,6 +207,10 @@
                                     <TextBlock x:Name="LblHideDelay" Text="Gizleme gecikmesi" VerticalAlignment="Center" FontSize="12.5" />
                                     <ComboBox x:Name="HideDelayCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
+
+                                <Border CornerRadius="6" Padding="10,7" Margin="0,12,0,0" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1">
+                                    <TextBlock x:Name="SafeZoneStatusText" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Text="Görev çubuğu alanı hesaplanıyor..." />
+                                </Border>
                             </StackPanel>
                         </Border>
 

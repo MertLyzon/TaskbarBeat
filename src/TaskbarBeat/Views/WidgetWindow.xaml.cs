@@ -15,6 +15,12 @@ namespace TaskbarBeat.Views;
 public partial class WidgetWindow : Window
 {
     private static readonly SolidColorBrush SeamlessHitTestBrush = CreateFrozenBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
+    private static readonly SolidColorBrush SeamlessHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush SeamlessHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
+    private static readonly SolidColorBrush GlassIdleDarkBrush = CreateFrozenBrush(Color.FromArgb(0x96, 0x1E, 0x1E, 0x22));
+    private static readonly SolidColorBrush GlassHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0xD0, 0x26, 0x26, 0x2B));
+    private static readonly SolidColorBrush GlassIdleLightBrush = CreateFrozenBrush(Color.FromArgb(0xB8, 0xF6, 0xF6, 0xFA));
+    private static readonly SolidColorBrush GlassHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
 
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
@@ -47,6 +53,9 @@ public partial class WidgetWindow : Window
     private bool _shouldBeVisible;
     private int _animationToken;
     private string _lastMarqueeKey = string.Empty;
+    private string _lastPaletteKey = string.Empty;
+    private string _lastThumbnailKey = string.Empty;
+    private WidgetLayoutStyle? _effectiveLayoutOverride;
     private Storyboard? _eqStoryboard;
     private Storyboard? _titleMarquee;
     private Storyboard? _artistMarquee;
@@ -188,7 +197,7 @@ public partial class WidgetWindow : Window
         ApplyPaletteAndControls();
         UpdateMediaUi(_mediaService.CurrentMedia);
         UpdateVisibilityAndPlacement(forceTopmostPulse: true);
-        _progressTimer.Start();
+        SyncProgressTimer();
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -269,7 +278,8 @@ public partial class WidgetWindow : Window
             return;
         }
 
-        if (settings.WidgetLayout == WidgetLayoutStyle.CompactSingleLine)
+        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+        if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
         {
             string combined = string.IsNullOrWhiteSpace(info.Artist)
                 ? (info.HasTitle ? info.Title : info.SourceDisplayName)
@@ -297,11 +307,21 @@ public partial class WidgetWindow : Window
             }
         }
 
-        bool isArtOnly = settings.WidgetLayout == WidgetLayoutStyle.ArtOnly;
+        bool isArtOnly = activeLayout == WidgetLayoutStyle.ArtOnly;
         TextColumnGrid.Visibility = isArtOnly ? Visibility.Collapsed : Visibility.Visible;
+        RootBorder.ToolTip = string.IsNullOrWhiteSpace(info.Artist)
+            ? $"{info.Title} ({info.SourceDisplayName})"
+            : $"{info.Title} — {info.Artist} ({info.SourceDisplayName})";
 
+        string thumbKey = $"{info.SourceAppId}|{info.Title}|{info.Artist}";
+        bool thumbChanged = !string.Equals(thumbKey, _lastThumbnailKey, StringComparison.Ordinal);
         ArtImage.Source = info.Thumbnail;
         ArtFallbackIcon.Visibility = info.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+        if (thumbChanged && info.Thumbnail is not null)
+        {
+            _lastThumbnailKey = thumbKey;
+            ArtImage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(160)));
+        }
 
         string playGlyph = info.IsPlaying ? "\uE769" : "\uE768";
         HoverPlayPauseGlyph.Text = playGlyph;
@@ -325,6 +345,7 @@ public partial class WidgetWindow : Window
             _eqStoryboard?.Stop(this);
         }
 
+        SyncProgressTimer();
         SyncVisualizerTimer();
         UpdateProgressBar();
 
@@ -405,63 +426,72 @@ public partial class WidgetWindow : Window
             ref _cachedAccentTrackKey,
             ref _cachedAccentColor);
 
-        _currentPalette = WidgetPalette.Create(isDark, accent);
-
-        ApplySurfaceStyle(settings, isDark, hovered: _isHovered);
-
-        var wash = new RadialGradientBrush
+        string paletteKey = $"{(isDark ? 'D' : 'L')}|{accent}|{settings.WidgetStyle}|{_isHovered}";
+        if (!string.Equals(paletteKey, _lastPaletteKey, StringComparison.Ordinal))
         {
-            GradientOrigin = new Point(0.08, 0.5),
-            Center = new Point(0.08, 0.5),
-            RadiusX = 0.55,
-            RadiusY = 1.2
-        };
-        byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !_isHovered
-            ? (byte)0x00
-            : (isDark ? (byte)0x26 : (byte)0x1A);
-        wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
-        wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
-        wash.Freeze();
-        AmbientWash.Background = wash;
+            _lastPaletteKey = paletteKey;
+            _currentPalette = WidgetPalette.Create(isDark, accent);
+            RootBorder.CornerRadius = settings.WidgetStyle == TaskbarWidgetStyle.Seamless
+                ? new CornerRadius(6)
+                : new CornerRadius(8);
 
-        TitleText.Foreground = _currentPalette.PrimaryTextBrush;
-        ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
-        ArtBorder.Background = _currentPalette.ArtFallbackBrush;
-        ArtFallbackIcon.Foreground = _currentPalette.SecondaryTextBrush;
+            ApplySurfaceStyle(settings, isDark, hovered: _isHovered);
 
-        EqBar1.Fill = _currentPalette.AccentBrush;
-        EqBar2.Fill = _currentPalette.AccentBrush;
-        EqBar3.Fill = _currentPalette.AccentBrush;
+            var wash = new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.08, 0.5),
+                Center = new Point(0.08, 0.5),
+                RadiusX = 0.55,
+                RadiusY = 1.2
+            };
+            byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !_isHovered
+                ? (byte)0x00
+                : (isDark ? (byte)0x26 : (byte)0x1A);
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
+            wash.Freeze();
+            AmbientWash.Background = wash;
 
-        ProgressTrack.Background = _currentPalette.ProgressTrackBrush;
-        ProgressFill.Background = _currentPalette.AccentBrush;
+            TitleText.Foreground = _currentPalette.PrimaryTextBrush;
+            ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
+            ArtBorder.Background = _currentPalette.ArtFallbackBrush;
+            ArtFallbackIcon.Foreground = _currentPalette.SecondaryTextBrush;
 
-        var grad = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0.5),
-            EndPoint = new Point(1, 0.5)
-        };
-        Color backdrop = _currentPalette.ControlsBackdropBrush.Color;
-        grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, backdrop.R, backdrop.G, backdrop.B), 0.0));
-        grad.GradientStops.Add(new GradientStop(backdrop, 0.24));
-        grad.GradientStops.Add(new GradientStop(backdrop, 1.0));
-        grad.Freeze();
-        HoverControlsOverlay.Background = grad;
+            EqBar1.Fill = _currentPalette.AccentBrush;
+            EqBar2.Fill = _currentPalette.AccentBrush;
+            EqBar3.Fill = _currentPalette.AccentBrush;
 
-        ApplyButtonTheme(HoverPrevBtn);
-        ApplyButtonTheme(HoverPlayPauseBtn);
-        ApplyButtonTheme(HoverNextBtn);
-        ApplyButtonTheme(AlwaysPrevBtn);
-        ApplyButtonTheme(AlwaysPlayPauseBtn);
-        ApplyButtonTheme(AlwaysNextBtn);
+            ProgressTrack.Background = _currentPalette.ProgressTrackBrush;
+            ProgressFill.Background = _currentPalette.AccentBrush;
 
+            var grad = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0.5),
+                EndPoint = new Point(1, 0.5)
+            };
+            Color backdrop = _currentPalette.ControlsBackdropBrush.Color;
+            grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, backdrop.R, backdrop.G, backdrop.B), 0.0));
+            grad.GradientStops.Add(new GradientStop(backdrop, 0.24));
+            grad.GradientStops.Add(new GradientStop(backdrop, 1.0));
+            grad.Freeze();
+            HoverControlsOverlay.Background = grad;
+
+            ApplyButtonTheme(HoverPrevBtn);
+            ApplyButtonTheme(HoverPlayPauseBtn);
+            ApplyButtonTheme(HoverNextBtn);
+            ApplyButtonTheme(AlwaysPrevBtn);
+            ApplyButtonTheme(AlwaysPlayPauseBtn);
+            ApplyButtonTheme(AlwaysNextBtn);
+        }
+
+        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
         bool showAlways = settings.ControlMode == ControlDisplayMode.AlwaysVisible
-                          && settings.WidgetLayout != WidgetLayoutStyle.ArtOnly
+                          && activeLayout != WidgetLayoutStyle.ArtOnly
                           && _currentMedia.HasSession;
         AlwaysControlsPanel.Visibility = showAlways ? Visibility.Visible : Visibility.Collapsed;
 
         bool canShowHover = settings.ControlMode == ControlDisplayMode.OnHover
-                            && settings.WidgetLayout != WidgetLayoutStyle.ArtOnly
+                            && activeLayout != WidgetLayoutStyle.ArtOnly
                             && (_currentMedia.HasSession || _settingsPreviewActive);
 
         if (!canShowHover)
@@ -485,9 +515,7 @@ public partial class WidgetWindow : Window
             case TaskbarWidgetStyle.Seamless:
                 if (hovered)
                 {
-                    var hoverBg = new SolidColorBrush(isDark ? Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x16, 0x00, 0x00, 0x00));
-                    hoverBg.Freeze();
-                    RootBorder.Background = hoverBg;
+                    RootBorder.Background = isDark ? SeamlessHoverDarkBrush : SeamlessHoverLightBrush;
                     RootBorder.BorderBrush = TryFindResource("FluentElevationBorder") as Brush ?? _currentPalette.HoverBorderBrush;
                 }
                 else
@@ -499,11 +527,9 @@ public partial class WidgetWindow : Window
                 break;
 
             case TaskbarWidgetStyle.GlassPill:
-                var glassBg = new SolidColorBrush(hovered
-                    ? (isDark ? Color.FromArgb(0xD0, 0x26, 0x26, 0x2B) : Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF))
-                    : (isDark ? Color.FromArgb(0x96, 0x1E, 0x1E, 0x22) : Color.FromArgb(0xB8, 0xF6, 0xF6, 0xFA)));
-                glassBg.Freeze();
-                RootBorder.Background = glassBg;
+                RootBorder.Background = hovered
+                    ? (isDark ? GlassHoverDarkBrush : GlassHoverLightBrush)
+                    : (isDark ? GlassIdleDarkBrush : GlassIdleLightBrush);
                 RootBorder.BorderBrush = TryFindResource("FluentElevationBorder") as Brush ?? _currentPalette.BorderBrush;
                 break;
 
@@ -511,6 +537,19 @@ public partial class WidgetWindow : Window
                 RootBorder.Background = hovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
                 RootBorder.BorderBrush = hovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
                 break;
+        }
+    }
+
+    private void SyncProgressTimer()
+    {
+        bool shouldTick = _shouldBeVisible && _currentMedia.HasSession && _currentMedia.IsPlaying;
+        if (shouldTick)
+        {
+            if (!_progressTimer.IsEnabled) _progressTimer.Start();
+        }
+        else if (_progressTimer.IsEnabled)
+        {
+            _progressTimer.Stop();
         }
     }
 
@@ -574,6 +613,12 @@ public partial class WidgetWindow : Window
         var placement = _taskbarTracker.ComputePlacementForMonitor(settings, monitorDevice);
         _lastOwnPlacement = placement;
 
+        if (_effectiveLayoutOverride != placement.EffectiveLayout)
+        {
+            _effectiveLayoutOverride = placement.EffectiveLayout;
+            UpdateMediaUi(_currentMedia);
+        }
+
         if (settings.IsFloatingMode)
         {
             HideWidget();
@@ -595,7 +640,7 @@ public partial class WidgetWindow : Window
 
         bool visible = !_isManuallyHidden
                        && mediaAllowsShow
-                       && (_settingsPreviewActive || (!placement.IsTaskbarHidden && !placement.IsFullscreenOccluded));
+                       && (_settingsPreviewActive || (placement.FitsCleanly && !placement.IsTaskbarHidden && !placement.IsFullscreenOccluded));
 
         if (visible)
         {
@@ -610,6 +655,7 @@ public partial class WidgetWindow : Window
             {
                 _shouldBeVisible = true;
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
+                SyncProgressTimer();
                 SyncVisualizerTimer();
             }
         }
@@ -623,6 +669,7 @@ public partial class WidgetWindow : Window
     {
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
+        SyncProgressTimer();
         SyncVisualizerTimer();
         _flyoutWindow.HideFlyout();
         AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
