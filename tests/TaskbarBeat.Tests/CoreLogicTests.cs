@@ -1605,7 +1605,8 @@ public sealed class CoreLogicTests
             RunOnSta(() =>
             {
                 var settings = new SettingsService(filePath);
-                Assert.Equal(OsdPosition.AboveWidget, settings.Current.TrackToastPosition);
+                Assert.Equal(OsdPosition.TaskbarInline, settings.Current.TrackToastPosition);
+                settings.Update(s => s.TrackToastPosition = OsdPosition.AboveWidget);
 
                 var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
                 var workArea = new Rect(-20000, -21000, 1920, 1040);
@@ -1625,6 +1626,113 @@ public sealed class CoreLogicTests
                 Assert.Equal(1.0, toast.Opacity, precision: 2);
                 Assert.Equal(-19984, toast.Left);
                 Assert.True(toast.Top + toast.Height <= anchor.Top);
+
+                toast.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_SolveInlineToast_PlacesInRightSafeZoneWithZeroOverlap()
+    {
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+            StartRect: new PixelRect(970, 1392, 1015, 1440),
+            TaskListRect: new PixelRect(1015, 1392, 1459, 1440),
+            TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248 };
+        var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
+
+        Assert.True(solved.FitsInline);
+        Assert.True(solved.PlacedOnRightSide);
+        Assert.True(solved.LeftPx >= 1459 + 12, $"Overlapped app icons: Left={solved.LeftPx}");
+        Assert.True(solved.LeftPx + solved.WidthPx <= 2238 - 12, $"Overlapped TrayNotifyWnd: Right={solved.LeftPx + solved.WidthPx}");
+        Assert.InRange(solved.TopPx, 1392, 1440 - solved.HeightPx);
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_SolveInlineToast_FlipsToLeftWhenWidgetIsRightAligned()
+    {
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+            StartRect: new PixelRect(970, 1392, 1015, 1440),
+            TaskListRect: new PixelRect(1015, 1392, 1459, 1440),
+            TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Right, WidgetWidth = 248 };
+        var solved = TaskbarLayoutSolver.SolveInlineToast(zone, settings);
+
+        Assert.True(solved.FitsInline);
+        Assert.False(solved.PlacedOnRightSide);
+        Assert.True(solved.LeftPx >= 8);
+        Assert.True(solved.LeftPx + solved.WidthPx <= 970 - 12);
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_SolveInlineToast_FallsBackWhenTaskbarCrowded()
+    {
+        var crowded = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1032, 1920, 1080),
+            StartRect: new PixelRect(100, 1032, 148, 1080),
+            TaskListRect: new PixelRect(148, 1032, 1520, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1032, 1920, 1080),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var settings = new AppSettings { Alignment = TaskbarAlignment.Left, WidgetWidth = 248 };
+        var solved = TaskbarLayoutSolver.SolveInlineToast(crowded, settings);
+        Assert.False(solved.FitsInline);
+    }
+
+    [Fact]
+    public void TrackToastWindow_TaskbarInlineMode_ShowsCompactCapsuleWithoutCrashing()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_InlineToast_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var workArea = new Rect(-20000, -21000, 2560, 1392);
+                var inlineLayout = new SolvedInlineToastLayout(
+                    LeftPx: -18082,
+                    TopPx: -19604,
+                    WidthPx: 308,
+                    HeightPx: 40,
+                    FitsInline: true,
+                    PlacedOnRightSide: true,
+                    DpiScale: 1.0);
+
+                var toast = new TrackToastWindow(() => { });
+                toast.ShowTrack(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Spotify",
+                    Title = "Inline Test Song",
+                    Artist = "Inline Test Artist"
+                }, settings.Current, palette, workArea, null, inlineLayout);
+                toast.UpdateLayout();
+
+                Assert.True(toast.IsVisible);
+                Assert.Equal(Visibility.Visible, toast.InlineContentElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, toast.StandardContentElement.Visibility);
+                Assert.Equal(308, toast.Width);
+                Assert.Equal(40, toast.Height);
 
                 toast.Close();
             });

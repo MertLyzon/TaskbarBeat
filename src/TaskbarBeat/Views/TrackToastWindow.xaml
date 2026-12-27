@@ -38,7 +38,8 @@
         <Grid>
             <Border x:Name="AccentTint" IsHitTestVisible="False" />
 
-            <Grid Margin="12,10,12,12">
+            <!-- Standard Floating Card Layout (74px) -->
+            <Grid x:Name="StandardContentGrid" Margin="12,10,12,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -98,6 +99,64 @@
                                TextTrimming="CharacterEllipsis"
                                Text="" />
                 </StackPanel>
+            </Grid>
+
+            <!-- Compact Inline Taskbar Capsule Layout (~40px) -->
+            <Grid x:Name="InlineContentGrid" Margin="7,0,8,2" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="InlineArtBorder"
+                        Grid.Column="0"
+                        Width="26"
+                        Height="26"
+                        CornerRadius="5"
+                        BorderThickness="1"
+                        BorderBrush="#24FFFFFF"
+                        ClipToBounds="True"
+                        VerticalAlignment="Center"
+                        Margin="0,0,8,0">
+                    <Grid>
+                        <TextBlock x:Name="InlineArtFallback"
+                                   Text="&#xE8D6;"
+                                   FontFamily="{DynamicResource IconFont}"
+                                   FontSize="11"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                        <Image x:Name="InlineArtImage"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="InlineTitleText"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Text="" />
+                    <TextBlock x:Name="InlineArtistText"
+                               FontSize="9.8"
+                               Opacity="0.78"
+                               Margin="0,-1,0,0"
+                               TextTrimming="CharacterEllipsis"
+                               Text="" />
+                </StackPanel>
+
+                <Border x:Name="InlineSourcePill"
+                        Grid.Column="2"
+                        CornerRadius="5"
+                        Padding="6,2"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="InlineSourceDot" Width="5" Height="5" Margin="0,0,4,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="InlineSourceText" FontSize="9.5" FontWeight="SemiBold" Text="Spotify" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- Sleek bottom countdown bar -->

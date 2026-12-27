@@ -241,6 +241,33 @@ public sealed class TaskbarTracker : IDisposable
     public TaskbarPlacement ComputePlacement(AppSettings settings)
         => ComputePlacementForMonitor(settings, settings.TargetMonitorDevice);
 
+    public (SolvedInlineToastLayout Layout, IntPtr TaskbarHwnd) ComputeInlineToastPlacement(AppSettings settings)
+    {
+        EnsureTaskbarCache();
+        if (_cachedTaskbars.Count == 0)
+        {
+            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: true, DpiScale: 1.0), IntPtr.Zero);
+        }
+
+        MonitorTaskbarInfo target = _cachedTaskbars.FirstOrDefault(t =>
+            !string.IsNullOrWhiteSpace(settings.TargetMonitorDevice)
+            && !string.Equals(settings.TargetMonitorDevice, AppSettings.AllMonitorsToken, StringComparison.Ordinal)
+            && string.Equals(t.DeviceName, settings.TargetMonitorDevice, StringComparison.OrdinalIgnoreCase))
+            ?? _cachedTaskbars.FirstOrDefault(t => t.IsPrimary)
+            ?? _cachedTaskbars[0];
+
+        var zone = MeasureTaskbarZones(target);
+        bool isHidden = !NativeMethods.IsWindowVisible(target.TaskbarHwnd)
+                        || zone.TaskbarRect.Height < 10
+                        || zone.TaskbarRect.Top >= target.MonitorRect.Bottom - 2;
+        if (isHidden)
+        {
+            return (new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: true, DpiScale: zone.DpiScale), target.TaskbarHwnd);
+        }
+
+        return (TaskbarLayoutSolver.SolveInlineToast(zone, settings), target.TaskbarHwnd);
+    }
+
     public TaskbarPlacement ComputePlacementForMonitor(AppSettings settings, string? specificDeviceName)
     {
         EnsureTaskbarCache();
@@ -441,6 +468,12 @@ public sealed class TaskbarTracker : IDisposable
         Rect? widgetAnchorDip = null,
         double margin = 12)
     {
+        if (position == OsdPosition.TaskbarInline)
+        {
+            var inlineFallback = alignment == TaskbarAlignment.Right ? OsdPosition.BottomLeft : OsdPosition.BottomRight;
+            return ComputeOsdPosition(inlineFallback, widthDip, heightDip, workAreaDip, margin);
+        }
+
         if (position != OsdPosition.AboveWidget)
         {
             return ComputeOsdPosition(position, widthDip, heightDip, workAreaDip, 16);

@@ -45,44 +45,96 @@ public partial class TrackToastWindow : Window
         Closed += (_, _) => _dismissTimer.Stop();
     }
 
+    internal System.Windows.Controls.Grid InlineContentElement => InlineContentGrid;
+    internal System.Windows.Controls.Grid StandardContentElement => StandardContentGrid;
+
     public void ShowTrack(
         MediaSessionInfo media,
         AppSettings settings,
         WidgetPalette palette,
         Rect workAreaDip,
-        Rect? widgetAnchorDip = null)
+        Rect? widgetAnchorDip = null,
+        SolvedInlineToastLayout? inlineLayout = null,
+        IntPtr taskbarHwnd = default)
     {
         bool tr = settings.Language == AppLanguage.Turkish;
-        EyebrowText.Text = tr ? "ŞİMDİ ÇALIYOR" : "NOW PLAYING";
-        EyebrowText.Foreground = palette.AccentBrush;
-        SourcePill.Background = palette.BadgeBackgroundBrush;
-        SourceBadgeText.Text = media.HasSession ? media.SourceDisplayName : "TaskbarBeat";
-        SourceBadgeText.Foreground = palette.SecondaryTextBrush;
+        string sourceName = media.HasSession ? media.SourceDisplayName : "TaskbarBeat";
+        string titleStr = media.HasTitle ? media.Title : (tr ? "Örnek Şarkı" : "Sample Track");
+        string artistStr = !string.IsNullOrWhiteSpace(media.Artist)
+            ? media.Artist
+            : (tr ? "Şimdi çalıyor" : "Now playing");
+
+        bool useInline = settings.TrackToastPosition == OsdPosition.TaskbarInline
+                         && inlineLayout is { FitsInline: true };
+
         ToastProgressBar.Background = palette.AccentBrush;
 
-        TitleText.Text = media.HasTitle ? media.Title : (tr ? "Örnek Şarkı" : "Sample Track");
-        TitleText.Foreground = palette.PrimaryTextBrush;
-        ArtistText.Text = !string.IsNullOrWhiteSpace(media.Artist)
-            ? media.Artist
-            : (tr ? "TaskbarBeat Bildirim Önizlemesi" : "TaskbarBeat Toast Preview");
-        ArtistText.Foreground = palette.SecondaryTextBrush;
+        if (useInline)
+        {
+            var il = inlineLayout!.Value;
+            double scale = il.DpiScale > 0 ? il.DpiScale : 1.0;
 
-        ArtBorder.Background = palette.ArtFallbackBrush;
-        ArtFallback.Foreground = palette.SecondaryTextBrush;
-        ArtImage.Source = media.Thumbnail;
-        ArtFallback.Visibility = media.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+            StandardContentGrid.Visibility = Visibility.Collapsed;
+            InlineContentGrid.Visibility = Visibility.Visible;
 
-        var pos = TaskbarTracker.ComputeTrackToastPosition(
-            settings.TrackToastPosition,
-            settings.Alignment,
-            Width,
-            Height,
-            workAreaDip,
-            widgetAnchorDip);
-        Left = pos.X;
-        Top = pos.Y;
+            InlineTitleText.Text = titleStr;
+            InlineTitleText.Foreground = palette.PrimaryTextBrush;
+            InlineArtistText.Text = artistStr;
+            InlineArtistText.Foreground = palette.SecondaryTextBrush;
+            InlineArtBorder.Background = palette.ArtFallbackBrush;
+            InlineArtFallback.Foreground = palette.SecondaryTextBrush;
+            InlineArtImage.Source = media.Thumbnail;
+            InlineArtFallback.Visibility = media.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+            InlineSourcePill.Background = palette.BadgeBackgroundBrush;
+            InlineSourceDot.Fill = palette.AccentBrush;
+            InlineSourceText.Text = FlyoutWindow.ShortenSourceLabel(sourceName, 2);
+            InlineSourceText.Foreground = palette.PrimaryTextBrush;
 
-        var (startX, startY) = GetSlideStartOffset(settings.TrackToastPosition);
+            Width = Math.Round(il.WidthPx / scale);
+            Height = Math.Round(il.HeightPx / scale);
+            Left = Math.Round(il.LeftPx / scale);
+            Top = Math.Round(il.TopPx / scale);
+        }
+        else
+        {
+            InlineContentGrid.Visibility = Visibility.Collapsed;
+            StandardContentGrid.Visibility = Visibility.Visible;
+
+            EyebrowText.Text = tr ? "ŞİMDİ ÇALIYOR" : "NOW PLAYING";
+            EyebrowText.Foreground = palette.AccentBrush;
+            SourcePill.Background = palette.BadgeBackgroundBrush;
+            SourceBadgeText.Text = sourceName;
+            SourceBadgeText.Foreground = palette.SecondaryTextBrush;
+
+            TitleText.Text = titleStr;
+            TitleText.Foreground = palette.PrimaryTextBrush;
+            ArtistText.Text = !string.IsNullOrWhiteSpace(media.Artist)
+                ? media.Artist
+                : (tr ? "TaskbarBeat Bildirim Önizlemesi" : "TaskbarBeat Toast Preview");
+            ArtistText.Foreground = palette.SecondaryTextBrush;
+
+            ArtBorder.Background = palette.ArtFallbackBrush;
+            ArtFallback.Foreground = palette.SecondaryTextBrush;
+            ArtImage.Source = media.Thumbnail;
+            ArtFallback.Visibility = media.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+
+            Width = 312;
+            Height = 74;
+            var pos = TaskbarTracker.ComputeTrackToastPosition(
+                settings.TrackToastPosition,
+                settings.Alignment,
+                Width,
+                Height,
+                workAreaDip,
+                widgetAnchorDip);
+            Left = pos.X;
+            Top = pos.Y;
+        }
+
+        var (startX, startY) = useInline
+            ? (inlineLayout!.Value.PlacedOnRightSide ? (14.0, 0.0) : (-14.0, 0.0))
+            : GetSlideStartOffset(settings.TrackToastPosition);
+
         ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
         ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         CardRoot.BeginAnimation(OpacityProperty, null);
@@ -103,11 +155,35 @@ public partial class TrackToastWindow : Window
 
         if (_hwnd != IntPtr.Zero)
         {
-            NativeMethods.SetWindowPos(
-                _hwnd,
-                NativeMethods.HWND_TOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+            if (useInline)
+            {
+                var il = inlineLayout!.Value;
+                bool trayAbove = taskbarHwnd != IntPtr.Zero && !NativeMethods.IsWindowAbove(_hwnd, taskbarHwnd);
+                if (trayAbove || !NativeMethods.HasTopmostStyle(_hwnd))
+                {
+                    NativeMethods.SetWindowPos(
+                        _hwnd,
+                        NativeMethods.HWND_NOTOPMOST,
+                        0, 0, 0, 0,
+                        NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+                }
+                NativeMethods.SetWindowPos(
+                    _hwnd,
+                    NativeMethods.HWND_TOPMOST,
+                    il.LeftPx,
+                    il.TopPx,
+                    il.WidthPx,
+                    il.HeightPx,
+                    NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW | NativeMethods.SWP_NOOWNERZORDER);
+            }
+            else
+            {
+                NativeMethods.SetWindowPos(
+                    _hwnd,
+                    NativeMethods.HWND_TOPMOST,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+            }
         }
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };

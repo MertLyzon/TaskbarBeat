@@ -47,7 +47,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.5.0 starting...");
+        LoggerService.Info("TaskbarBeat v2.5.1 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -222,7 +222,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.5.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.5.1 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -350,7 +350,8 @@ public partial class App : Application
         _lastToastedTrackKey = trackKey;
         if (_flyoutWindow is { IsVisible: true }) return;
 
-        GetOrCreateTrackToast().ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip());
+        var (inlineLayout, trayHwnd) = _taskbarTracker!.ComputeInlineToastPlacement(settings);
+        GetOrCreateTrackToast().ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip(), inlineLayout, trayHwnd);
     }
 
     private TrackToastWindow GetOrCreateTrackToast()
@@ -541,7 +542,8 @@ public partial class App : Application
                 previewToast: () =>
                 {
                     if (_settingsService is null) return;
-                    GetOrCreateTrackToast().ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip());
+                    var (inlineLayout, trayHwnd) = _taskbarTracker!.ComputeInlineToastPlacement(_settingsService.Current);
+                    GetOrCreateTrackToast().ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip(), GetPrimaryAnchorDip(), inlineLayout, trayHwnd);
                 },
                 previewLockKeys: () =>
                 {

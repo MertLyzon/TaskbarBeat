@@ -57,7 +57,8 @@ public enum OsdPosition
     BottomLeft,
     BottomCenter,
     BottomRight,
-    AboveWidget
+    AboveWidget,
+    TaskbarInline
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -131,7 +132,7 @@ public sealed class AppSettings
 
     // Track Change Toast, Lock Keys OSD & Volume OSD
     public bool EnableTrackToast { get; set; } = true;
-    public OsdPosition TrackToastPosition { get; set; } = OsdPosition.AboveWidget;
+    public OsdPosition TrackToastPosition { get; set; } = OsdPosition.TaskbarInline;
     public int TrackToastDurationSeconds { get; set; } = 3;
     public bool EnableLockKeysOsd { get; set; } = true;
     public OsdPosition LockKeysPosition { get; set; } = OsdPosition.BottomCenter;

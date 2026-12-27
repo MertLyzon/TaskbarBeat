@@ -21,6 +21,15 @@ public readonly record struct SolvedWidgetLayout(
     int AvailableZoneWidthPx,
     int TrayReservedWidthPx);
 
+public readonly record struct SolvedInlineToastLayout(
+    int LeftPx,
+    int TopPx,
+    int WidthPx,
+    int HeightPx,
+    bool FitsInline,
+    bool PlacedOnRightSide,
+    double DpiScale);
+
 /// <summary>
 /// Pure geometry solver that places the widget strictly inside unoccupied taskbar safe zones,
 /// guaranteeing zero overlap with the system tray (TrayNotifyWnd), Start button, and app icons.
@@ -159,5 +168,120 @@ public static class TaskbarLayoutSolver
             UsedFallbackSide: usedFallback,
             AvailableZoneWidthPx: availableWidth,
             TrayReservedWidthPx: trayReservedPx);
+    }
+
+    /// <summary>
+    /// Computes an unoccupied inline taskbar capsule slot (defaulting to the right empty taskbar zone
+    /// between app icons and the system tray, or flipping to the left empty zone if the widget itself
+    /// is docked on the right), guaranteeing zero overlap with app icons, system tray, and extensions.
+    /// </summary>
+    public static SolvedInlineToastLayout SolveInlineToast(TaskbarZoneSnapshot zone, AppSettings settings)
+    {
+        double dpi = zone.DpiScale > 0 ? zone.DpiScale : 1.0;
+        int taskbarHeight = Math.Max(24, zone.TaskbarRect.Height);
+        int gapPx = (int)Math.Round(12 * dpi);
+        int edgePadPx = (int)Math.Round(8 * dpi);
+        int desiredWidthPx = (int)Math.Round(308 * dpi);
+        int minWidthPx = (int)Math.Round(180 * dpi);
+
+        // 1. Safe right boundary (strictly clear of TrayNotifyWnd / tray extensions / secondary clock)
+        int rightSafeEdge;
+        if (zone.TrayNotifyRect.HasValue && zone.TrayNotifyRect.Value.Width > 0 && zone.TrayNotifyRect.Value.Left > zone.TaskbarRect.Left)
+        {
+            rightSafeEdge = zone.TrayNotifyRect.Value.Left - gapPx;
+        }
+        else if (zone.IsSecondary)
+        {
+            rightSafeEdge = zone.TaskbarRect.Right - (int)Math.Round(120 * dpi) - gapPx;
+        }
+        else
+        {
+            rightSafeEdge = zone.TaskbarRect.Right - (int)Math.Round(260 * dpi) - gapPx;
+        }
+
+        // 2. Occupied Start / app-icon region
+        int? centerLeft = null;
+        int? centerRight = null;
+        if (zone.StartRect.HasValue && zone.StartRect.Value.Width > 0)
+        {
+            centerLeft = zone.StartRect.Value.Left;
+            centerRight = zone.StartRect.Value.Right;
+        }
+        if (zone.TaskListRect.HasValue && zone.TaskListRect.Value.Width > 0)
+        {
+            centerLeft = centerLeft.HasValue
+                ? Math.Min(centerLeft.Value, zone.TaskListRect.Value.Left)
+                : zone.TaskListRect.Value.Left;
+            centerRight = centerRight.HasValue
+                ? Math.Max(centerRight.Value, zone.TaskListRect.Value.Right)
+                : zone.TaskListRect.Value.Right;
+        }
+
+        int leftZoneStart = zone.TaskbarRect.Left + edgePadPx;
+        int leftZoneEnd = centerLeft.HasValue ? centerLeft.Value - gapPx : rightSafeEdge;
+        int leftZoneWidth = Math.Max(0, leftZoneEnd - leftZoneStart);
+
+        int rightZoneStart = centerRight.HasValue ? centerRight.Value + gapPx : leftZoneStart;
+        int rightZoneEnd = Math.Max(rightZoneStart, rightSafeEdge);
+        int rightZoneWidth = Math.Max(0, rightZoneEnd - rightZoneStart);
+
+        // Determine where the widget itself actually lives so we never overlap it
+        var widgetLayout = Solve(zone, settings);
+        bool widgetOnRight = !settings.IsFloatingMode
+                             && widgetLayout.FitsCleanly
+                             && (widgetLayout.LeftPx + widgetLayout.WidthPx / 2) > (zone.TaskbarRect.Left + zone.TaskbarRect.Width / 2);
+
+        // Prefer the empty right taskbar zone; if the widget occupies the right side, prefer the empty left zone.
+        bool placeOnRight = !widgetOnRight;
+        int zoneStart;
+        int zoneEnd;
+        int avail;
+
+        if (placeOnRight && rightZoneWidth >= minWidthPx)
+        {
+            zoneStart = rightZoneStart;
+            zoneEnd = rightZoneEnd;
+            avail = rightZoneWidth;
+        }
+        else if (!placeOnRight && leftZoneWidth >= minWidthPx)
+        {
+            zoneStart = leftZoneStart;
+            zoneEnd = leftZoneEnd;
+            avail = leftZoneWidth;
+        }
+        else if (widgetOnRight && rightZoneWidth >= widgetLayout.WidthPx + gapPx + minWidthPx)
+        {
+            // Left taskbar icons (e.g. Win11 left-aligned Start): share the wide right safe zone to the left of the widget
+            placeOnRight = true;
+            zoneStart = rightZoneStart;
+            zoneEnd = Math.Max(zoneStart, widgetLayout.LeftPx - gapPx);
+            avail = Math.Max(0, zoneEnd - zoneStart);
+        }
+        else
+        {
+            return new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: placeOnRight, DpiScale: dpi);
+        }
+
+        if (avail < minWidthPx)
+        {
+            return new SolvedInlineToastLayout(0, 0, 0, 0, FitsInline: false, PlacedOnRightSide: placeOnRight, DpiScale: dpi);
+        }
+
+        int widthPx = Math.Min(desiredWidthPx, avail);
+        int leftPx = placeOnRight
+            ? Math.Clamp(zoneEnd - widthPx, zoneStart, Math.Max(zoneStart, zoneEnd - widthPx))
+            : Math.Clamp(zoneStart, zoneStart, Math.Max(zoneStart, zoneEnd - widthPx));
+
+        int heightPx = Math.Clamp(taskbarHeight - (int)Math.Round(8 * dpi), 30, Math.Max(30, taskbarHeight - 4));
+        int topPx = zone.TaskbarRect.Top + (taskbarHeight - heightPx) / 2;
+
+        return new SolvedInlineToastLayout(
+            LeftPx: leftPx,
+            TopPx: topPx,
+            WidthPx: widthPx,
+            HeightPx: heightPx,
+            FitsInline: true,
+            PlacedOnRightSide: placeOnRight,
+            DpiScale: dpi);
     }
 }

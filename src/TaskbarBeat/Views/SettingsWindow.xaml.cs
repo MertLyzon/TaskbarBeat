@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
     private static readonly int[] HideDelayValues = [0, 3, 5, 15, 30];
     private static readonly OsdPosition[] ToastPositionOrder =
     [
+        OsdPosition.TaskbarInline,
         OsdPosition.AboveWidget,
         OsdPosition.BottomLeft,
         OsdPosition.BottomCenter,
@@ -313,8 +314,8 @@ public partial class SettingsWindow : Window
             tr ? "Hafif Parlama" : "Subtle Glow");
 
         string[] toastPositions = tr
-            ? ["Widget Üstü (Akıllı)", "Sol Alt", "Alt Orta", "Sağ Alt", "Sol Üst", "Üst Orta", "Sağ Üst"]
-            : ["Above Widget (Smart)", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right"];
+            ? ["Görev Çubuğu İçi (Sağ Boş Alan)", "Widget Üstü (Akıllı)", "Sol Alt", "Alt Orta", "Sağ Alt", "Sol Üst", "Üst Orta", "Sağ Üst"]
+            : ["Taskbar Inline (Right Safe Zone)", "Above Widget (Smart)", "Bottom Left", "Bottom Center", "Bottom Right", "Top Left", "Top Center", "Top Right"];
 
         string[] osdPositions = tr
             ? ["Sol Üst", "Üst Orta", "Sağ Üst", "Sol Alt", "Alt Orta", "Sağ Alt"]
@@ -361,7 +362,7 @@ public partial class SettingsWindow : Window
             ? "TaskbarBeat v2.4 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, uyku zamanlayıcısı, tek tıkla kaynak geçişi, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
             : "TaskbarBeat v2.4 is 100% free and open-source (MIT). Includes native seamless taskbar blending, sleep timer, 1-click source switcher, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.5.0" : "Current version: v2.5.0";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.5.1" : "Current version: v2.5.1";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
         LblBackupTitle.Text = tr ? "Ayar Yedekleme" : "Settings Backup";
         ImportExportStatusText.Text = tr
