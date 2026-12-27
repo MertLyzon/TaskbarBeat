@@ -11,16 +11,25 @@ public partial class App : Application
 {
     private const string MutexName = @"Global\TaskbarBeat_SingleInstance_Mutex";
 
+    private readonly List<WidgetWindow> _widgetWindows = [];
     private Mutex? _singleInstanceMutex;
     private SettingsService? _settingsService;
     private ThemeService? _themeService;
     private MediaService? _mediaService;
     private TaskbarTracker? _taskbarTracker;
+    private AudioVisualizerService? _visualizerService;
+    private AudioVolumeService? _volumeService;
+    private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
-    private WidgetWindow? _widgetWindow;
     private FlyoutWindow? _flyoutWindow;
+    private TrackToastWindow? _trackToastWindow;
+    private LockKeysWindow? _lockKeysWindow;
     private SettingsWindow? _settingsWindow;
+
+    private string _lastMonitorSetting = string.Empty;
+    private string _lastToastedTrackKey = string.Empty;
     private bool _isManuallyHidden;
+    private bool _settingsPreviewActive;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -30,7 +39,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat starting...");
+        LoggerService.Info("TaskbarBeat v2.0.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -46,23 +55,30 @@ public partial class App : Application
             _themeService = new ThemeService();
             _mediaService = new MediaService();
             _taskbarTracker = new TaskbarTracker();
+            _visualizerService = new AudioVisualizerService();
+            _volumeService = new AudioVolumeService();
+            _inputHookService = new GlobalInputHookService();
             _trayIconService = new TrayIconService();
+
+            _mediaService.SetIgnoredApps(_settingsService.Current.IgnoredApps);
 
             _flyoutWindow = new FlyoutWindow(
                 _mediaService,
                 _settingsService,
+                _visualizerService,
+                _volumeService,
                 OpenSettings,
                 ToggleFloatingMode);
 
-            _widgetWindow = new WidgetWindow(
-                _mediaService,
-                _settingsService,
-                _themeService,
-                _taskbarTracker,
-                _flyoutWindow,
-                OpenSettings,
-                ToggleFloatingMode,
-                ExitApplication);
+            _trackToastWindow = new TrackToastWindow(() =>
+            {
+                if (_mediaService.CurrentMedia.HasSession)
+                {
+                    _mediaService.FocusActiveApp();
+                }
+            });
+
+            _lockKeysWindow = new LockKeysWindow();
 
             _trayIconService.PlayPauseRequested += async (_, _) => await _mediaService.TogglePlayPauseAsync();
             _trayIconService.PreviousRequested += async (_, _) => await _mediaService.PreviousAsync();
@@ -75,11 +91,30 @@ public partial class App : Application
             };
             _trayIconService.ExitRequested += (_, _) => ExitApplication();
 
+            _inputHookService.LockKeyToggled += (_, args) =>
+            {
+                if (_settingsService is null || !_settingsService.Current.EnableLockKeysOsd) return;
+                var work = GetPrimaryWorkAreaDip();
+                _lockKeysWindow?.ShowLockState(args.Key, args.IsOn, _settingsService.Current, ResolvePalette(_settingsService.Current), work);
+            };
+
+            _inputHookService.MediaKeyPressed += (_, _) =>
+            {
+                if (_settingsService is null || !_settingsService.Current.ShowFlyoutOnMediaKeys) return;
+                if (_isManuallyHidden) return;
+                var anchor = GetPrimaryAnchorDip();
+                var work = GetPrimaryWorkAreaDip();
+                _flyoutWindow?.ShowTemporarilyForMediaKey(anchor, work, ResolvePalette(_settingsService.Current), _settingsService.Current.FlyoutAutoDismissSeconds);
+            };
+
             _mediaService.MediaChanged += (_, media) =>
             {
                 Dispatcher.BeginInvoke(() =>
                 {
-                    _trayIconService.UpdateState(media, _settingsService.Current, _isManuallyHidden);
+                    var settings = _settingsService.Current;
+                    _visualizerService.Configure(settings.EnableVisualizer, media.HasSession && media.IsPlaying, settings.VisualizerSensitivity);
+                    _trayIconService.UpdateState(media, settings, _isManuallyHidden);
+                    MaybeShowTrackToast(media, settings);
                 });
             };
 
@@ -87,13 +122,25 @@ public partial class App : Application
             {
                 Dispatcher.BeginInvoke(() =>
                 {
+                    _mediaService.SetIgnoredApps(settings.IgnoredApps);
+                    _visualizerService.Configure(
+                        settings.EnableVisualizer,
+                        _mediaService.CurrentMedia.HasSession && _mediaService.CurrentMedia.IsPlaying,
+                        settings.VisualizerSensitivity);
+
                     var palette = ResolvePalette(settings);
                     ApplyGlobalFluentResources(palette);
                     _trayIconService.UpdateState(_mediaService.CurrentMedia, settings, _isManuallyHidden);
                     _settingsWindow?.ApplyTheme(palette);
                     _flyoutWindow?.ApplyPalette(palette);
-                    _flyoutWindow?.SyncFloatingState(settings, _taskbarTracker.GetFlyoutAnchorDipRect(), _taskbarTracker.GetMonitorWorkAreaDipRect(), palette);
-                    _widgetWindow?.RefreshNow();
+
+                    if (!string.Equals(_lastMonitorSetting, settings.TargetMonitorDevice, StringComparison.OrdinalIgnoreCase))
+                    {
+                        RebuildWidgetWindows();
+                    }
+
+                    _flyoutWindow?.SyncFloatingState(settings, GetPrimaryAnchorDip(), GetPrimaryWorkAreaDip(), palette);
+                    foreach (var w in _widgetWindows) w.RefreshNow();
                 });
             };
 
@@ -112,22 +159,21 @@ public partial class App : Application
             ApplyGlobalFluentResources(initialPalette);
             _trayIconService.UpdateState(_mediaService.CurrentMedia, _settingsService.Current, _isManuallyHidden);
 
-            _widgetWindow.Show();
+            RebuildWidgetWindows();
             _taskbarTracker.Start();
+            _inputHookService.Start();
             await _mediaService.InitializeAsync();
 
             if (_settingsService.Current.IsFloatingMode)
             {
-                var p = _taskbarTracker.ComputePlacement(_settingsService.Current);
-                _ = p;
                 _flyoutWindow.SyncFloatingState(
                     _settingsService.Current,
-                    _taskbarTracker.GetFlyoutAnchorDipRect(),
-                    _taskbarTracker.GetMonitorWorkAreaDipRect(),
+                    GetPrimaryAnchorDip(),
+                    GetPrimaryWorkAreaDip(),
                     ResolvePalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.0.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -141,6 +187,103 @@ public partial class App : Application
         }
     }
 
+    private void RebuildWidgetWindows()
+    {
+        if (_mediaService is null || _settingsService is null || _themeService is null || _taskbarTracker is null || _visualizerService is null || _flyoutWindow is null)
+        {
+            return;
+        }
+
+        foreach (var existing in _widgetWindows)
+        {
+            try { existing.Close(); } catch { }
+        }
+        _widgetWindows.Clear();
+
+        _lastMonitorSetting = _settingsService.Current.TargetMonitorDevice;
+
+        if (_lastMonitorSetting == AppSettings.AllMonitorsToken)
+        {
+            var monitors = TaskbarTracker.EnumerateTaskbars();
+            if (monitors.Count == 0)
+            {
+                CreateAndAddWidget(boundDevice: null);
+            }
+            else
+            {
+                foreach (var m in monitors)
+                {
+                    CreateAndAddWidget(boundDevice: m.DeviceName);
+                }
+            }
+        }
+        else
+        {
+            CreateAndAddWidget(boundDevice: null);
+        }
+    }
+
+    private void CreateAndAddWidget(string? boundDevice)
+    {
+        var widget = new WidgetWindow(
+            _mediaService!,
+            _settingsService!,
+            _themeService!,
+            _taskbarTracker!,
+            _visualizerService!,
+            _flyoutWindow!,
+            OpenSettings,
+            ToggleFloatingMode,
+            ExitApplication,
+            boundMonitorDevice: boundDevice);
+
+        widget.SetManuallyHidden(_isManuallyHidden);
+        widget.SetSettingsPreviewActive(_settingsPreviewActive);
+        widget.Show();
+        _widgetWindows.Add(widget);
+    }
+
+    private void MaybeShowTrackToast(MediaSessionInfo media, AppSettings settings)
+    {
+        if (!settings.EnableTrackToast || !media.HasSession || !media.HasTitle || !media.IsPlaying)
+        {
+            return;
+        }
+
+        string trackKey = $"{media.SourceAppId}|{media.Title}|{media.Artist}";
+        if (string.Equals(trackKey, _lastToastedTrackKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastToastedTrackKey = trackKey;
+        if (_flyoutWindow is { IsVisible: true }) return;
+
+        _trackToastWindow?.ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip());
+    }
+
+    private Rect GetPrimaryAnchorDip()
+    {
+        if (_widgetWindows.Count > 0 && _widgetWindows[0].LastOwnPlacement.WidthPx > 0)
+        {
+            return TaskbarTracker.ToAnchorDipRect(_widgetWindows[0].LastOwnPlacement);
+        }
+
+        var placement = _taskbarTracker!.ComputePlacement(_settingsService!.Current);
+        return TaskbarTracker.ToAnchorDipRect(placement);
+    }
+
+    private Rect GetPrimaryWorkAreaDip()
+    {
+        if (_widgetWindows.Count > 0 && _widgetWindows[0].LastOwnPlacement.MonitorWorkRect.Width > 0)
+        {
+            return TaskbarTracker.ToWorkAreaDipRect(_widgetWindows[0].LastOwnPlacement);
+        }
+
+        var placement = _taskbarTracker!.ComputePlacement(_settingsService!.Current);
+        return TaskbarTracker.ToWorkAreaDipRect(placement);
+    }
+
     public static void ApplyGlobalFluentResources(WidgetPalette palette, ResourceDictionary? targetResources = null)
     {
         var resources = targetResources ?? Current?.Resources;
@@ -149,8 +292,8 @@ public partial class App : Application
         if (palette.IsDark)
         {
             resources["FluentBg"] = Frozen(Color.FromRgb(0x18, 0x18, 0x1B));
-            resources["FluentCardBg"] = Frozen(Color.FromRgb(0x23, 0x23, 0x27));
-            resources["FluentBorder"] = Frozen(Color.FromArgb(0x2A, 0xFF, 0xFF, 0xFF));
+            resources["FluentCardBg"] = Frozen(Color.FromArgb(0xCC, 0x24, 0x24, 0x28));
+            resources["FluentBorder"] = Frozen(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
             resources["FluentTextPrimary"] = Frozen(Color.FromRgb(0xF5, 0xF5, 0xF7));
             resources["FluentTextSecondary"] = Frozen(Color.FromRgb(0xB0, 0xB0, 0xBA));
             resources["FluentControlBg"] = Frozen(Color.FromRgb(0x2F, 0x2F, 0x35));
@@ -161,8 +304,8 @@ public partial class App : Application
         else
         {
             resources["FluentBg"] = Frozen(Color.FromRgb(0xF3, 0xF3, 0xF7));
-            resources["FluentCardBg"] = Frozen(Color.FromRgb(0xFF, 0xFF, 0xFF));
-            resources["FluentBorder"] = Frozen(Color.FromArgb(0x22, 0x00, 0x00, 0x00));
+            resources["FluentCardBg"] = Frozen(Color.FromArgb(0xD8, 0xFF, 0xFF, 0xFF));
+            resources["FluentBorder"] = Frozen(Color.FromArgb(0x20, 0x00, 0x00, 0x00));
             resources["FluentTextPrimary"] = Frozen(Color.FromRgb(0x14, 0x14, 0x18));
             resources["FluentTextSecondary"] = Frozen(Color.FromRgb(0x5A, 0x5A, 0x66));
             resources["FluentControlBg"] = Frozen(Color.FromRgb(0xEB, 0xEB, 0xF0));
@@ -194,10 +337,10 @@ public partial class App : Application
             s.IsFloatingMode = enableFloating;
             if (enableFloating && (!s.FloatingLeft.HasValue || !s.FloatingTop.HasValue))
             {
-                var anchor = _taskbarTracker.GetFlyoutAnchorDipRect();
-                var work = _taskbarTracker.GetMonitorWorkAreaDipRect();
+                var anchor = GetPrimaryAnchorDip();
+                var work = GetPrimaryWorkAreaDip();
                 s.FloatingLeft = Math.Max(work.Left + 12, anchor.Left);
-                s.FloatingTop = Math.Max(work.Top + 12, anchor.Top - 230);
+                s.FloatingTop = Math.Max(work.Top + 12, anchor.Top - 280);
             }
         });
     }
@@ -217,17 +360,18 @@ public partial class App : Application
     private void ToggleManualVisibility()
     {
         _isManuallyHidden = !_isManuallyHidden;
-        _widgetWindow?.SetManuallyHidden(_isManuallyHidden);
+        foreach (var w in _widgetWindows) w.SetManuallyHidden(_isManuallyHidden);
+
         if (_isManuallyHidden)
         {
             _flyoutWindow?.HideFlyout();
         }
-        else if (_settingsService?.Current.IsFloatingMode == true && _taskbarTracker is not null)
+        else if (_settingsService?.Current.IsFloatingMode == true)
         {
             _flyoutWindow?.SyncFloatingState(
                 _settingsService.Current,
-                _taskbarTracker.GetFlyoutAnchorDipRect(),
-                _taskbarTracker.GetMonitorWorkAreaDipRect(),
+                GetPrimaryAnchorDip(),
+                GetPrimaryWorkAreaDip(),
                 ResolvePalette(_settingsService.Current));
         }
 
@@ -250,25 +394,43 @@ public partial class App : Application
             }
 
             var monitors = TaskbarTracker.EnumerateTaskbars();
+            var seenApps = _mediaService?.GetSeenAppNames() ?? Array.Empty<string>();
             var palette = ResolvePalette(_settingsService.Current);
             ApplyGlobalFluentResources(palette);
 
-            _settingsWindow = new SettingsWindow(_settingsService, monitors);
+            _settingsWindow = new SettingsWindow(
+                _settingsService,
+                monitors,
+                seenApps,
+                previewToast: () =>
+                {
+                    if (_settingsService is null) return;
+                    _trackToastWindow?.ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                },
+                previewLockKeys: () =>
+                {
+                    if (_settingsService is null) return;
+                    _lockKeysWindow?.ShowLockState(LockKeyKind.CapsLock, isOn: true, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                });
+
             _settingsWindow.ApplyTheme(palette);
             _settingsWindow.Closed += (_, _) =>
             {
                 _settingsWindow = null;
-                _widgetWindow?.SetSettingsPreviewActive(false);
+                _settingsPreviewActive = false;
+                foreach (var w in _widgetWindows) w.SetSettingsPreviewActive(false);
             };
 
-            _widgetWindow?.SetSettingsPreviewActive(true);
+            _settingsPreviewActive = true;
+            foreach (var w in _widgetWindows) w.SetSettingsPreviewActive(true);
             _settingsWindow.Show();
             _settingsWindow.Activate();
         }
         catch (Exception ex)
         {
             _settingsWindow = null;
-            _widgetWindow?.SetSettingsPreviewActive(false);
+            _settingsPreviewActive = false;
+            foreach (var w in _widgetWindows) w.SetSettingsPreviewActive(false);
             LoggerService.Error("Failed to open Settings window.", ex);
             MessageBox.Show(
                 $"Ayarlar penceresi açılamadı:\n{ex.Message}",
@@ -298,9 +460,16 @@ public partial class App : Application
     private void ExitApplication()
     {
         LoggerService.Info("TaskbarBeat exiting cleanly.");
+        try { _trackToastWindow?.Close(); } catch { }
+        try { _lockKeysWindow?.Close(); } catch { }
         try { _flyoutWindow?.Close(); } catch { }
         try { _settingsWindow?.Close(); } catch { }
-        try { _widgetWindow?.Close(); } catch { }
+        foreach (var w in _widgetWindows) { try { w.Close(); } catch { } }
+        _widgetWindows.Clear();
+
+        _inputHookService?.Dispose();
+        _visualizerService?.Dispose();
+        _volumeService?.Dispose();
         _trayIconService?.Dispose();
         _taskbarTracker?.Dispose();
         _mediaService?.Dispose();
@@ -311,6 +480,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _inputHookService?.Dispose();
+        _visualizerService?.Dispose();
+        _volumeService?.Dispose();
         _trayIconService?.Dispose();
         _taskbarTracker?.Dispose();
         _mediaService?.Dispose();

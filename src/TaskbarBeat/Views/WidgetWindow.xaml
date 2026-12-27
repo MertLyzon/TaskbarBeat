@@ -17,7 +17,7 @@
         MouseLeftButtonUp="Root_MouseLeftButtonUp"
         MouseDown="Root_MouseDown"
         MouseWheel="Root_MouseWheel"
-        FontFamily="{StaticResource UiFont}">
+        FontFamily="{DynamicResource UiFont}">
 
     <Window.ContextMenu>
         <ContextMenu x:Name="WidgetContextMenu" Opened="WidgetContextMenu_Opened">
@@ -48,6 +48,14 @@
             <!-- Subtle ambient album-color glow -->
             <Border x:Name="AmbientWash" Grid.RowSpan="2" IsHitTestVisible="False" />
 
+            <!-- Live WASAPI Audio Visualizer subtle background canvas -->
+            <Canvas x:Name="VisualizerCanvas"
+                    Grid.Row="0"
+                    IsHitTestVisible="False"
+                    ClipToBounds="True"
+                    Opacity="0.34"
+                    Visibility="Collapsed" />
+
             <!-- Main Content -->
             <Grid Grid.Row="0" Margin="5,0,6,0">
                 <Grid.ColumnDefinitions>
@@ -70,7 +78,7 @@
                         <Grid>
                             <TextBlock x:Name="ArtFallbackIcon"
                                        Text="&#xE8D6;"
-                                       FontFamily="{StaticResource IconFont}"
+                                       FontFamily="{DynamicResource IconFont}"
                                        FontSize="13"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
@@ -142,19 +150,19 @@
                             Style="{StaticResource WidgetIconButton}"
                             Width="20" Height="22"
                             Click="PrevBtn_Click">
-                        <TextBlock Text="&#xE892;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                        <TextBlock Text="&#xE892;" FontFamily="{DynamicResource IconFont}" FontSize="10" />
                     </Button>
                     <Button x:Name="AlwaysPlayPauseBtn"
                             Style="{StaticResource WidgetIconButton}"
                             Width="22" Height="22"
                             Click="PlayPauseBtn_Click">
-                        <TextBlock x:Name="AlwaysPlayPauseGlyph" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11" />
+                        <TextBlock x:Name="AlwaysPlayPauseGlyph" Text="&#xE768;" FontFamily="{DynamicResource IconFont}" FontSize="11" />
                     </Button>
                     <Button x:Name="AlwaysNextBtn"
                             Style="{StaticResource WidgetIconButton}"
                             Width="20" Height="22"
                             Click="NextBtn_Click">
-                        <TextBlock Text="&#xE893;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                        <TextBlock Text="&#xE893;" FontFamily="{DynamicResource IconFont}" FontSize="10" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -171,17 +179,17 @@
                     <Button x:Name="HoverPrevBtn"
                             Style="{StaticResource WidgetIconButton}"
                             Click="PrevBtn_Click">
-                        <TextBlock Text="&#xE892;" FontFamily="{StaticResource IconFont}" FontSize="10.5" />
+                        <TextBlock Text="&#xE892;" FontFamily="{DynamicResource IconFont}" FontSize="10.5" />
                     </Button>
                     <Button x:Name="HoverPlayPauseBtn"
                             Style="{StaticResource WidgetIconButton}"
                             Click="PlayPauseBtn_Click">
-                        <TextBlock x:Name="HoverPlayPauseGlyph" Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="11.5" />
+                        <TextBlock x:Name="HoverPlayPauseGlyph" Text="&#xE768;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
                     </Button>
                     <Button x:Name="HoverNextBtn"
                             Style="{StaticResource WidgetIconButton}"
                             Click="NextBtn_Click">
-                        <TextBlock Text="&#xE893;" FontFamily="{StaticResource IconFont}" FontSize="10.5" />
+                        <TextBlock Text="&#xE893;" FontFamily="{DynamicResource IconFont}" FontSize="10.5" />
                     </Button>
                 </StackPanel>
             </Border>

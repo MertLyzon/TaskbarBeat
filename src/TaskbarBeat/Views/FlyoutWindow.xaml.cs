@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
@@ -16,20 +17,31 @@ public partial class FlyoutWindow : Window
 {
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
+    private readonly AudioVisualizerService _visualizerService;
+    private readonly AudioVolumeService _volumeService;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
+
     private readonly DispatcherTimer _timelineTimer;
+    private readonly DispatcherTimer _visualizerTimer;
+    private readonly DispatcherTimer _autoDismissTimer;
+    private readonly Rectangle[] _visualizerBars;
+    private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette? _palette;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isFloatingMode;
+    private bool _isHovered;
     private bool _isDraggingSlider;
     private bool _updatingSliderProgrammatically;
+    private bool _updatingVolumeProgrammatically;
 
     public FlyoutWindow(
         MediaService mediaService,
         SettingsService settingsService,
+        AudioVisualizerService visualizerService,
+        AudioVolumeService volumeService,
         Action openSettings,
         Action toggleFloatingMode)
     {
@@ -37,19 +49,53 @@ public partial class FlyoutWindow : Window
 
         _mediaService = mediaService;
         _settingsService = settingsService;
+        _visualizerService = visualizerService;
+        _volumeService = volumeService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
+
+        _visualizerBars = new Rectangle[SpectrumAnalyzer.DefaultBandCount];
+        for (int i = 0; i < _visualizerBars.Length; i++)
+        {
+            var r = new Rectangle { RadiusX = 1.5, RadiusY = 1.5 };
+            _visualizerBars[i] = r;
+            FlyoutVisualizerCanvas.Children.Add(r);
+        }
 
         _timelineTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(250)
         };
-        _timelineTimer.Tick += (_, _) => UpdateTimeline();
+        _timelineTimer.Tick += (_, _) =>
+        {
+            UpdateTimeline();
+            RefreshVolumeFromSystem();
+        };
+
+        _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(33)
+        };
+        _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
+
+        _autoDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        _autoDismissTimer.Tick += (_, _) =>
+        {
+            if (!_isHovered && !_isFloatingMode)
+            {
+                _autoDismissTimer.Stop();
+                HideFlyout();
+            }
+        };
 
         SourceInitialized += (_, _) =>
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             NativeMethods.AddExtendedStyle(hwnd, NativeMethods.WS_EX_TOOLWINDOW);
+            if (_palette is not null)
+            {
+                ApplyBackdrop(_palette);
+            }
         };
 
         Deactivated += (_, _) =>
@@ -77,7 +123,12 @@ public partial class FlyoutWindow : Window
             });
         };
 
-        Closed += (_, _) => _timelineTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _timelineTimer.Stop();
+            _visualizerTimer.Stop();
+            _autoDismissTimer.Stop();
+        };
     }
 
     public void SyncFloatingState(
@@ -94,9 +145,11 @@ public partial class FlyoutWindow : Window
 
         if (_isFloatingMode)
         {
+            _autoDismissTimer.Stop();
             _currentMedia = _mediaService.CurrentMedia;
             UpdateMediaUi();
-            CardBorder.Opacity = settings.FloatingOpacity;
+            RefreshVolumeFromSystem();
+            Opacity = settings.FloatingOpacity;
 
             if (!IsVisible || !wasFloating)
             {
@@ -104,14 +157,51 @@ public partial class FlyoutWindow : Window
                 Left = pos.X;
                 Top = pos.Y;
                 Show();
+                ApplyBackdrop(palette);
                 _timelineTimer.Start();
+                SyncVisualizerTimer();
             }
         }
         else if (wasFloating)
         {
-            CardBorder.Opacity = 1.0;
+            Opacity = 1.0;
             HideFlyout();
         }
+    }
+
+    public void ShowTemporarilyForMediaKey(Rect widgetAnchorDipRect, Rect monitorWorkAreaDipRect, WidgetPalette palette, int dismissSeconds)
+    {
+        if (_isFloatingMode)
+        {
+            _currentMedia = _mediaService.CurrentMedia;
+            UpdateMediaUi();
+            return;
+        }
+
+        _currentMedia = _mediaService.CurrentMedia;
+        ApplyPalette(palette);
+        UpdateFloatingChrome();
+        UpdateMediaUi();
+        RefreshVolumeFromSystem();
+        PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
+
+        if (!IsVisible)
+        {
+            ShowActivated = false;
+            Opacity = 0;
+            Show();
+            ShowActivated = true;
+            ApplyBackdrop(palette);
+            PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
+            BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)));
+        }
+
+        _timelineTimer.Start();
+        SyncVisualizerTimer();
+
+        _autoDismissTimer.Stop();
+        _autoDismissTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(dismissSeconds, 2, 15));
+        _autoDismissTimer.Start();
     }
 
     public void ToggleAt(Rect widgetAnchorDipRect, Rect monitorWorkAreaDipRect, WidgetPalette palette)
@@ -128,67 +218,37 @@ public partial class FlyoutWindow : Window
             return;
         }
 
-        // Prevent immediate reopen when the user clicked the widget to dismiss the flyout
         if ((DateTime.UtcNow - _lastDeactivatedUtc).TotalMilliseconds < 250)
         {
             return;
         }
 
+        _autoDismissTimer.Stop();
         _currentMedia = _mediaService.CurrentMedia;
         ApplyPalette(palette);
         UpdateFloatingChrome();
         UpdateMediaUi();
+        RefreshVolumeFromSystem();
+        PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
 
-        UpdateLayout();
-        double desiredHeight = ActualHeight > 0 ? ActualHeight : 236;
-        double desiredWidth = ActualWidth > 0 ? ActualWidth : Width;
-
-        double left = widgetAnchorDipRect.Left - 8;
-        if (left + desiredWidth > monitorWorkAreaDipRect.Right)
-        {
-            left = monitorWorkAreaDipRect.Right - desiredWidth;
-        }
-        if (left < monitorWorkAreaDipRect.Left)
-        {
-            left = monitorWorkAreaDipRect.Left;
-        }
-
-        double top = widgetAnchorDipRect.Top - desiredHeight;
-        if (top < monitorWorkAreaDipRect.Top)
-        {
-            top = monitorWorkAreaDipRect.Top;
-        }
-
-        Left = left;
-        Top = top;
-        CardBorder.Opacity = 1.0;
-
+        Opacity = 0;
         Show();
-        UpdateLayout();
-        if (ActualHeight > 0)
-        {
-            Top = Math.Max(monitorWorkAreaDipRect.Top, widgetAnchorDipRect.Top - ActualHeight);
-        }
+        ApplyBackdrop(palette);
+        PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
 
         Activate();
         _timelineTimer.Start();
+        SyncVisualizerTimer();
 
-        CardBorder.Opacity = 0;
-        var slideTransform = new TranslateTransform(0, 10);
-        CardBorder.RenderTransform = slideTransform;
-
-        CardBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(150)));
-        slideTransform.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
+        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)));
     }
 
     public void HideFlyout()
     {
         if (_isFloatingMode) return;
         _timelineTimer.Stop();
+        _visualizerTimer.Stop();
+        _autoDismissTimer.Stop();
         if (IsVisible)
         {
             Hide();
@@ -198,9 +258,8 @@ public partial class FlyoutWindow : Window
     public void ApplyPalette(WidgetPalette palette)
     {
         _palette = palette;
+        ApplyBackdrop(palette);
 
-        CardBorder.Background = palette.FlyoutBackgroundBrush;
-        CardBorder.BorderBrush = palette.BorderBrush;
         DragHandle.Background = palette.SecondaryTextBrush;
 
         var radial = new RadialGradientBrush
@@ -211,7 +270,7 @@ public partial class FlyoutWindow : Window
             RadiusY = 0.85
         };
         Color ac = palette.AccentColor;
-        radial.GradientStops.Add(new GradientStop(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x26, ac.R, ac.G, ac.B), 0));
+        radial.GradientStops.Add(new GradientStop(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x24, ac.R, ac.G, ac.B), 0));
         radial.GradientStops.Add(new GradientStop(Color.FromArgb(0, ac.R, ac.G, ac.B), 1));
         radial.Freeze();
         AmbientTint.Background = radial;
@@ -231,8 +290,11 @@ public partial class FlyoutWindow : Window
 
         SeekSlider.Background = palette.ProgressTrackBrush;
         SeekSlider.Tag = palette.AccentBrush;
+        VolumeSlider.Background = palette.ProgressTrackBrush;
+        VolumeSlider.Tag = palette.AccentBrush;
         ElapsedText.Foreground = palette.SecondaryTextBrush;
         DurationText.Foreground = palette.SecondaryTextBrush;
+        VolumePercentText.Foreground = palette.SecondaryTextBrush;
 
         PlayPauseBtn.Background = palette.AccentBrush;
 
@@ -242,6 +304,42 @@ public partial class FlyoutWindow : Window
         ApplyIconBtnTheme(SettingsBtn, palette);
         ApplyIconBtnTheme(PrevBtn, palette);
         ApplyIconBtnTheme(NextBtn, palette);
+        ApplyIconBtnTheme(MuteBtn, palette);
+        UpdateShuffleRepeatTheme();
+    }
+
+    private void ApplyBackdrop(WidgetPalette palette)
+    {
+        bool hasNative = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
+        CardBorder.Background = hasNative
+            ? new SolidColorBrush(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x42, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x18 : (byte)0xFA, palette.IsDark ? (byte)0x1B : (byte)0xFC))
+            : palette.FlyoutBackgroundBrush;
+    }
+
+    private void PositionDockedAboveWidget(Rect widgetAnchorDipRect, Rect monitorWorkAreaDipRect)
+    {
+        UpdateLayout();
+        double desiredHeight = ActualHeight > 0 ? ActualHeight : 280;
+        double desiredWidth = ActualWidth > 0 ? ActualWidth : Width;
+
+        double left = widgetAnchorDipRect.Left;
+        if (left + desiredWidth > monitorWorkAreaDipRect.Right - 8)
+        {
+            left = monitorWorkAreaDipRect.Right - desiredWidth - 8;
+        }
+        if (left < monitorWorkAreaDipRect.Left + 8)
+        {
+            left = monitorWorkAreaDipRect.Left + 8;
+        }
+
+        double top = widgetAnchorDipRect.Top - desiredHeight - 10;
+        if (top < monitorWorkAreaDipRect.Top + 8)
+        {
+            top = monitorWorkAreaDipRect.Top + 8;
+        }
+
+        Left = Math.Round(left);
+        Top = Math.Round(top);
     }
 
     private void UpdateFloatingChrome()
@@ -255,37 +353,33 @@ public partial class FlyoutWindow : Window
 
         if (_isFloatingMode)
         {
-            CardBorder.BeginAnimation(OpacityProperty, null);
-            CardBorder.Opacity = _settingsService.Current.FloatingOpacity;
-            CardBorder.RenderTransform = Transform.Identity;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = _settingsService.Current.FloatingOpacity;
         }
     }
 
     private Point ResolveFloatingPosition(AppSettings settings, Rect widgetAnchor, Rect workArea)
     {
-        double w = ActualWidth > 0 ? ActualWidth : Width;
-        double h = ActualHeight > 0 ? ActualHeight : 240;
+        double h = ActualHeight > 0 ? ActualHeight : 280;
 
         if (settings.FloatingLeft.HasValue && settings.FloatingTop.HasValue)
         {
             double x = settings.FloatingLeft.Value;
             double y = settings.FloatingTop.Value;
 
-            // Clamp to virtual desktop so a disconnected monitor never hides the floating window
             double vx = SystemParameters.VirtualScreenLeft;
             double vy = SystemParameters.VirtualScreenTop;
             double vr = vx + SystemParameters.VirtualScreenWidth;
             double vb = vy + SystemParameters.VirtualScreenHeight;
 
-            bool isVisible = x + 60 >= vx && x <= vr - 60 && y + 40 >= vy && y <= vb - 40;
-            if (isVisible)
+            if (x + 60 >= vx && x <= vr - 60 && y + 40 >= vy && y <= vb - 40)
             {
                 return new Point(x, y);
             }
         }
 
         double defaultX = Math.Max(workArea.Left + 16, widgetAnchor.Left);
-        double defaultY = Math.Max(workArea.Top + 16, widgetAnchor.Top - h - 8);
+        double defaultY = Math.Max(workArea.Top + 16, widgetAnchor.Top - h - 12);
         return new Point(defaultX, defaultY);
     }
 
@@ -295,9 +389,24 @@ public partial class FlyoutWindow : Window
         button.Tag = palette.ControlHoverBrush;
     }
 
+    private void UpdateShuffleRepeatTheme()
+    {
+        if (_palette is null) return;
+
+        bool shuffleOn = _currentMedia.IsShuffleActive == true;
+        ShuffleBtn.Foreground = shuffleOn ? _palette.AccentBrush : _palette.SecondaryTextBrush;
+        ShuffleBtn.Tag = _palette.ControlHoverBrush;
+
+        bool repeatOn = _currentMedia.RepeatMode != RepeatModeState.None;
+        RepeatBtn.Foreground = repeatOn ? _palette.AccentBrush : _palette.SecondaryTextBrush;
+        RepeatBtn.Tag = _palette.ControlHoverBrush;
+        RepeatGlyph.Text = _currentMedia.RepeatMode == RepeatModeState.One ? "\uE8ED" : "\uE8EE";
+    }
+
     private void UpdateMediaUi()
     {
-        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var settings = _settingsService.Current;
+        bool tr = settings.Language == AppLanguage.Turkish;
 
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
         PrevBtn.ToolTip = tr ? "Önceki" : "Previous";
@@ -305,9 +414,20 @@ public partial class FlyoutWindow : Window
         PlayPauseBtn.ToolTip = _currentMedia.IsPlaying
             ? (tr ? "Duraklat" : "Pause")
             : (tr ? "Oynat" : "Play");
+        ShuffleBtn.ToolTip = tr ? "Karıştır" : "Shuffle";
+        RepeatBtn.ToolTip = _currentMedia.RepeatMode switch
+        {
+            RepeatModeState.All => tr ? "Tekrar: Tümü" : "Repeat: All",
+            RepeatModeState.One => tr ? "Tekrar: Tek parça" : "Repeat: One",
+            _ => tr ? "Tekrar: Kapalı" : "Repeat: Off"
+        };
         FloatToggleBtn.ToolTip = _isFloatingMode
             ? (tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar")
             : (tr ? "Yüzer pencereye ayır (sürüklenebilir)" : "Detach as floating window");
+
+        ShuffleBtn.Visibility = settings.ShowShuffleRepeat ? Visibility.Visible : Visibility.Collapsed;
+        RepeatBtn.Visibility = settings.ShowShuffleRepeat ? Visibility.Visible : Visibility.Collapsed;
+        VolumePanel.Visibility = settings.ShowVolumeSlider ? Visibility.Visible : Visibility.Collapsed;
 
         if (!_currentMedia.HasSession)
         {
@@ -324,7 +444,10 @@ public partial class FlyoutWindow : Window
             PrevBtn.IsEnabled = false;
             PlayPauseBtn.IsEnabled = false;
             NextBtn.IsEnabled = false;
+            ShuffleBtn.IsEnabled = false;
+            RepeatBtn.IsEnabled = false;
             PlayPauseGlyph.Text = "\uE768";
+            SyncVisualizerTimer();
             return;
         }
 
@@ -360,8 +483,75 @@ public partial class FlyoutWindow : Window
         PrevBtn.IsEnabled = _currentMedia.CanSkipPrevious;
         PlayPauseBtn.IsEnabled = _currentMedia.CanPlayPause;
         NextBtn.IsEnabled = _currentMedia.CanSkipNext;
+        ShuffleBtn.IsEnabled = _currentMedia.CanShuffle;
+        RepeatBtn.IsEnabled = _currentMedia.CanRepeat;
+        UpdateShuffleRepeatTheme();
 
         UpdateTimeline();
+        SyncVisualizerTimer();
+    }
+
+    private void SyncVisualizerTimer()
+    {
+        bool shouldRun = IsVisible
+                         && _settingsService.Current.EnableVisualizer
+                         && _currentMedia.HasSession
+                         && _currentMedia.IsPlaying;
+
+        FlyoutVisualizerCanvas.Visibility = shouldRun ? Visibility.Visible : Visibility.Collapsed;
+
+        if (shouldRun)
+        {
+            if (!_visualizerTimer.IsEnabled) _visualizerTimer.Start();
+        }
+        else if (_visualizerTimer.IsEnabled)
+        {
+            _visualizerTimer.Stop();
+        }
+    }
+
+    private void RenderVisualizerFrame()
+    {
+        double w = FlyoutVisualizerCanvas.ActualWidth;
+        double h = FlyoutVisualizerCanvas.ActualHeight;
+        if (w <= 20 || h <= 4 || _palette is null) return;
+
+        _visualizerService.CopyLevels(_bandLevels);
+        var mode = _settingsService.Current.VisualizerMode;
+        int count = _visualizerBars.Length;
+        double gap = 4;
+        double barW = Math.Max(3, (w - gap * (count - 1)) / count);
+
+        for (int i = 0; i < count; i++)
+        {
+            double barH = Math.Max(2.5, _bandLevels[i] * h);
+            var bar = _visualizerBars[i];
+            bar.Width = barW;
+            bar.Height = barH;
+            bar.Fill = _palette.AccentBrush;
+            bar.Opacity = 0.78;
+            Canvas.SetLeft(bar, i * (barW + gap));
+            Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH);
+        }
+    }
+
+    private void RefreshVolumeFromSystem()
+    {
+        if (!_settingsService.Current.ShowVolumeSlider) return;
+
+        var (pct, muted, available) = _volumeService.ReadVolume();
+        if (!available)
+        {
+            VolumePanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        VolumePanel.Visibility = Visibility.Visible;
+        _updatingVolumeProgrammatically = true;
+        VolumeSlider.Value = muted ? 0 : pct;
+        VolumePercentText.Text = muted ? "0%" : $"{pct}%";
+        VolumeGlyph.Text = (muted || pct == 0) ? "\uE74F" : (pct < 40 ? "\uE993" : "\uE767");
+        _updatingVolumeProgrammatically = false;
     }
 
     private void UpdateTimeline()
@@ -411,7 +601,6 @@ public partial class FlyoutWindow : Window
         }
         catch
         {
-            // Ignore transient DragMove state exceptions
         }
     }
 
@@ -425,6 +614,19 @@ public partial class FlyoutWindow : Window
         }
 
         return false;
+    }
+
+    private void Window_MouseEnter(object sender, MouseEventArgs e) => _isHovered = true;
+
+    private void Window_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _isHovered = false;
+        if (_autoDismissTimer.IsEnabled && !_isFloatingMode)
+        {
+            _autoDismissTimer.Stop();
+            _autoDismissTimer.Interval = TimeSpan.FromSeconds(1.5);
+            _autoDismissTimer.Start();
+        }
     }
 
     private void SeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -456,6 +658,21 @@ public partial class FlyoutWindow : Window
         ElapsedText.Text = TimelineCalculator.FormatDuration(preview);
     }
 
+    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_updatingVolumeProgrammatically || !IsLoaded) return;
+        int pct = (int)Math.Round(VolumeSlider.Value);
+        _volumeService.SetVolumePercent(pct);
+        VolumePercentText.Text = $"{pct}%";
+        VolumeGlyph.Text = pct == 0 ? "\uE74F" : (pct < 40 ? "\uE993" : "\uE767");
+    }
+
+    private void MuteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _volumeService.ToggleMute();
+        RefreshVolumeFromSystem();
+    }
+
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && !_isFloatingMode)
@@ -466,6 +683,8 @@ public partial class FlyoutWindow : Window
 
     private async void SwitchPrev_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(-1);
     private async void SwitchNext_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
+    private async void ShuffleBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.ToggleShuffleAsync();
+    private async void RepeatBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.CycleRepeatModeAsync();
     private async void PrevBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.PreviousAsync();
     private async void PlayPauseBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.TogglePlayPauseAsync();
     private async void NextBtn_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
@@ -477,10 +696,7 @@ public partial class FlyoutWindow : Window
         if (!_isFloatingMode) HideFlyout();
     }
 
-    private void FloatToggle_Click(object sender, RoutedEventArgs e)
-    {
-        _toggleFloatingMode();
-    }
+    private void FloatToggle_Click(object sender, RoutedEventArgs e) => _toggleFloatingMode();
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {

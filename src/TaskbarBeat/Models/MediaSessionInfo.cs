@@ -2,6 +2,13 @@ using System.Windows.Media.Imaging;
 
 namespace TaskbarBeat.Models;
 
+public enum RepeatModeState
+{
+    None,
+    All,
+    One
+}
+
 public sealed record MediaSessionInfo(
     bool HasSession,
     string SourceAppId,
@@ -20,6 +27,10 @@ public sealed record MediaSessionInfo(
     bool CanSkipPrevious,
     bool CanSkipNext,
     bool CanPlayPause,
+    bool? IsShuffleActive,
+    bool CanShuffle,
+    RepeatModeState RepeatMode,
+    bool CanRepeat,
     IReadOnlyList<string> AvailableSources,
     int ActiveSessionIndex)
 {
@@ -41,6 +52,10 @@ public sealed record MediaSessionInfo(
         CanSkipPrevious: false,
         CanSkipNext: false,
         CanPlayPause: false,
+        IsShuffleActive: null,
+        CanShuffle: false,
+        RepeatMode: RepeatModeState.None,
+        CanRepeat: false,
         AvailableSources: Array.Empty<string>(),
         ActiveSessionIndex: -1);
 

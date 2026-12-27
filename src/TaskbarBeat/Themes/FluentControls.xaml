@@ -311,4 +311,50 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- Windows 11 Sidebar Navigation RadioButton -->
+    <Style x:Key="FluentNavItem" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource FluentTextSecondary}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Margin" Value="0,0,0,3" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="NavBd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="7"
+                            Padding="10,0">
+                        <Grid>
+                            <Border x:Name="ActivePill"
+                                    Width="3"
+                                    Height="16"
+                                    CornerRadius="1.5"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Margin="-10,0,0,0"
+                                    Background="{DynamicResource FluentAccent}"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="NavBd" Property="Background" Value="{DynamicResource FluentControlBg}" />
+                            <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="NavBd" Property="Background" Value="{DynamicResource FluentControlHover}" />
+                            <Setter TargetName="ActivePill" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

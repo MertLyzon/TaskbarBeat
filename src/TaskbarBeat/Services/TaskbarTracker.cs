@@ -60,10 +60,10 @@ public sealed class TaskbarTracker : IDisposable
 
     private readonly DispatcherTimer _watchdogTimer;
     private readonly uint _ownProcessId;
+    private readonly Dictionary<IntPtr, NativeMethods.RECT> _lastAppliedRects = new();
     private IntPtr _foregroundHook;
     private IntPtr _minimizeEndHook;
     private NativeMethods.WinEventDelegate? _winEventDelegate;
-    private NativeMethods.RECT _lastAppliedRect;
     private bool _disposed;
 
     public TaskbarPlacement LastPlacement { get; private set; }
@@ -161,6 +161,9 @@ public sealed class TaskbarTracker : IDisposable
     }
 
     public TaskbarPlacement ComputePlacement(AppSettings settings)
+        => ComputePlacementForMonitor(settings, settings.TargetMonitorDevice);
+
+    public TaskbarPlacement ComputePlacementForMonitor(AppSettings settings, string? specificDeviceName)
     {
         var taskbars = EnumerateTaskbars();
         if (taskbars.Count == 0)
@@ -176,8 +179,9 @@ public sealed class TaskbarTracker : IDisposable
         }
 
         MonitorTaskbarInfo target = taskbars.FirstOrDefault(t =>
-            !string.IsNullOrWhiteSpace(settings.TargetMonitorDevice)
-            && string.Equals(t.DeviceName, settings.TargetMonitorDevice, StringComparison.OrdinalIgnoreCase))
+            !string.IsNullOrWhiteSpace(specificDeviceName)
+            && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal)
+            && string.Equals(t.DeviceName, specificDeviceName, StringComparison.OrdinalIgnoreCase))
             ?? taskbars.FirstOrDefault(t => t.IsPrimary)
             ?? taskbars[0];
 
@@ -192,10 +196,16 @@ public sealed class TaskbarTracker : IDisposable
         int maxAllowedWidth = Math.Max(160, target.TaskbarRect.Width / 3);
         widgetWidth = Math.Min(widgetWidth, maxAllowedWidth);
 
-        int leftPx = target.TaskbarRect.Left + (int)Math.Round(settings.LeftOffsetPx * dpiScale);
+        int offsetPx = (int)Math.Round(settings.LeftOffsetPx * dpiScale);
+        int leftPx = settings.Alignment == TaskbarAlignment.Right
+            ? target.TaskbarRect.Right - widgetWidth - Math.Max(offsetPx, (int)Math.Round(220 * dpiScale))
+            : target.TaskbarRect.Left + offsetPx;
+
+        leftPx = Math.Clamp(leftPx, target.TaskbarRect.Left + 2, Math.Max(target.TaskbarRect.Left + 2, target.TaskbarRect.Right - widgetWidth - 2));
+
         int topPx = target.TaskbarRect.Top + ((taskbarHeight - widgetHeight) / 2) + (int)Math.Round(settings.VerticalOffsetPx * dpiScale);
 
-        LastPlacement = new TaskbarPlacement(
+        var placement = new TaskbarPlacement(
             LeftPx: leftPx,
             TopPx: topPx,
             WidthPx: widgetWidth,
@@ -207,23 +217,24 @@ public sealed class TaskbarTracker : IDisposable
             MonitorWorkRect: target.WorkRect,
             DeviceName: target.DeviceName);
 
-        return LastPlacement;
+        LastPlacement = placement;
+        return placement;
     }
 
-    public Rect GetFlyoutAnchorDipRect()
+    public static Rect ToAnchorDipRect(TaskbarPlacement placement)
     {
-        double scale = LastPlacement.DpiScale > 0 ? LastPlacement.DpiScale : 1.0;
+        double scale = placement.DpiScale > 0 ? placement.DpiScale : 1.0;
         return new Rect(
-            LastPlacement.LeftPx / scale,
-            LastPlacement.TopPx / scale,
-            LastPlacement.WidthPx / scale,
-            LastPlacement.HeightPx / scale);
+            placement.LeftPx / scale,
+            placement.TopPx / scale,
+            placement.WidthPx / scale,
+            placement.HeightPx / scale);
     }
 
-    public Rect GetMonitorWorkAreaDipRect()
+    public static Rect ToWorkAreaDipRect(TaskbarPlacement placement)
     {
-        double scale = LastPlacement.DpiScale > 0 ? LastPlacement.DpiScale : 1.0;
-        var w = LastPlacement.MonitorWorkRect;
+        double scale = placement.DpiScale > 0 ? placement.DpiScale : 1.0;
+        var w = placement.MonitorWorkRect;
         if (w.Width <= 0 || w.Height <= 0)
         {
             return SystemParameters.WorkArea;
@@ -235,6 +246,27 @@ public sealed class TaskbarTracker : IDisposable
             w.Width / scale,
             w.Height / scale);
     }
+
+    public static Point ComputeOsdPosition(OsdPosition position, double widthDip, double heightDip, Rect workAreaDip, double margin = 16)
+    {
+        double left = position switch
+        {
+            OsdPosition.TopLeft or OsdPosition.BottomLeft => workAreaDip.Left + margin,
+            OsdPosition.TopRight or OsdPosition.BottomRight => workAreaDip.Right - widthDip - margin,
+            _ => workAreaDip.Left + (workAreaDip.Width - widthDip) / 2.0
+        };
+
+        double top = position switch
+        {
+            OsdPosition.TopLeft or OsdPosition.TopCenter or OsdPosition.TopRight => workAreaDip.Top + margin,
+            _ => workAreaDip.Bottom - heightDip - margin
+        };
+
+        return new Point(Math.Round(left), Math.Round(top));
+    }
+
+    public Rect GetFlyoutAnchorDipRect() => ToAnchorDipRect(LastPlacement);
+    public Rect GetMonitorWorkAreaDipRect() => ToWorkAreaDipRect(LastPlacement);
 
     public void ApplyPlacement(IntPtr hwnd, TaskbarPlacement placement, bool forceTopmostPulse = false)
     {
@@ -268,11 +300,11 @@ public sealed class TaskbarTracker : IDisposable
                 placement.HeightPx,
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
 
-            _lastAppliedRect = desired;
+            _lastAppliedRects[hwnd] = desired;
             return;
         }
 
-        if (!_lastAppliedRect.EqualsRect(desired))
+        if (!_lastAppliedRects.TryGetValue(hwnd, out var prev) || !prev.EqualsRect(desired))
         {
             NativeMethods.SetWindowPos(
                 hwnd,
@@ -282,9 +314,11 @@ public sealed class TaskbarTracker : IDisposable
                 placement.WidthPx,
                 placement.HeightPx,
                 NativeMethods.SWP_NOACTIVATE);
-            _lastAppliedRect = desired;
+            _lastAppliedRects[hwnd] = desired;
         }
     }
+
+    public void ForgetWindow(IntPtr hwnd) => _lastAppliedRects.Remove(hwnd);
 
     private bool IsFullscreenActiveOnMonitor(IntPtr targetMonitorHandle, PixelRect monitorRect)
     {
@@ -297,7 +331,6 @@ public sealed class TaskbarTracker : IDisposable
         string className = NativeMethods.GetWindowClassName(fg);
         if (IgnoredFullscreenClasses.Contains(className)) return false;
 
-        // Only hide if the foreground window is actually on the SAME monitor as the widget
         IntPtr fgMonitor = NativeMethods.MonitorFromWindow(fg, NativeMethods.MONITOR_DEFAULTTONEAREST);
         if (fgMonitor != targetMonitorHandle) return false;
 

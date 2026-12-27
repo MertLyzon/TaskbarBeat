@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
@@ -17,13 +18,20 @@ public partial class WidgetWindow : Window
     private readonly SettingsService _settingsService;
     private readonly ThemeService _themeService;
     private readonly TaskbarTracker _taskbarTracker;
+    private readonly AudioVisualizerService _visualizerService;
     private readonly FlyoutWindow _flyoutWindow;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
     private readonly Action _exitApp;
+    private readonly string? _boundMonitorDevice;
+
     private readonly DispatcherTimer _progressTimer;
+    private readonly DispatcherTimer _visualizerTimer;
+    private readonly Rectangle[] _visualizerBars;
+    private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private IntPtr _hwnd;
+    private TaskbarPlacement _lastOwnPlacement;
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette _currentPalette;
     private DateTime _lastPlayingUtc = DateTime.MinValue;
@@ -42,10 +50,12 @@ public partial class WidgetWindow : Window
         SettingsService settingsService,
         ThemeService themeService,
         TaskbarTracker taskbarTracker,
+        AudioVisualizerService visualizerService,
         FlyoutWindow flyoutWindow,
         Action openSettings,
         Action toggleFloatingMode,
-        Action exitApp)
+        Action exitApp,
+        string? boundMonitorDevice = null)
     {
         InitializeComponent();
 
@@ -53,20 +63,36 @@ public partial class WidgetWindow : Window
         _settingsService = settingsService;
         _themeService = themeService;
         _taskbarTracker = taskbarTracker;
+        _visualizerService = visualizerService;
         _flyoutWindow = flyoutWindow;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
         _exitApp = exitApp;
+        _boundMonitorDevice = boundMonitorDevice;
 
         _currentPalette = WidgetPalette.Create(
             _themeService.ResolveIsDark(_settingsService.Current.Theme),
             ColorExtractor.DefaultDarkAccent);
+
+        _visualizerBars = new Rectangle[SpectrumAnalyzer.DefaultBandCount];
+        for (int i = 0; i < _visualizerBars.Length; i++)
+        {
+            var rect = new Rectangle { RadiusX = 1.5, RadiusY = 1.5 };
+            _visualizerBars[i] = rect;
+            VisualizerCanvas.Children.Add(rect);
+        }
 
         _progressTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(250)
         };
         _progressTimer.Tick += (_, _) => UpdateProgressBar();
+
+        _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(33) // ~30 fps only while playing & visible
+        };
+        _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
 
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
@@ -77,6 +103,8 @@ public partial class WidgetWindow : Window
         _themeService.ThemeChanged += OnThemeChanged;
         _taskbarTracker.PlacementUpdated += OnPlacementUpdated;
     }
+
+    public TaskbarPlacement LastOwnPlacement => _lastOwnPlacement;
 
     public void SetManuallyHidden(bool hidden)
     {
@@ -118,8 +146,10 @@ public partial class WidgetWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         _progressTimer.Stop();
+        _visualizerTimer.Stop();
         _eqStoryboard?.Stop();
         StopMarquee();
+        _taskbarTracker.ForgetWindow(_hwnd);
         _mediaService.MediaChanged -= OnMediaChanged;
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _themeService.ThemeChanged -= OnThemeChanged;
@@ -186,6 +216,7 @@ public partial class WidgetWindow : Window
             ArtFallbackIcon.Visibility = Visibility.Visible;
             EqBadge.Visibility = Visibility.Collapsed;
             _eqStoryboard?.Stop();
+            SyncVisualizerTimer();
             UpdateProgressBar();
             return;
         }
@@ -220,6 +251,7 @@ public partial class WidgetWindow : Window
             _eqStoryboard?.Stop(this);
         }
 
+        SyncVisualizerTimer();
         UpdateProgressBar();
 
         string key = $"{TitleText.Text}|{ArtistText.Text}|{settings.WidgetWidth}|{settings.ControlMode}|{settings.ScrollLongText}";
@@ -227,6 +259,64 @@ public partial class WidgetWindow : Window
         {
             _lastMarqueeKey = key;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
+        }
+    }
+
+    private void SyncVisualizerTimer()
+    {
+        var settings = _settingsService.Current;
+        bool shouldRun = settings.EnableVisualizer
+                         && _currentMedia.HasSession
+                         && _currentMedia.IsPlaying
+                         && _shouldBeVisible;
+
+        VisualizerCanvas.Visibility = shouldRun ? Visibility.Visible : Visibility.Collapsed;
+        VisualizerCanvas.Opacity = settings.VisualizerMode == VisualizerStyle.SubtleGlow ? 0.22 : 0.34;
+
+        if (shouldRun)
+        {
+            if (!_visualizerTimer.IsEnabled) _visualizerTimer.Start();
+        }
+        else if (_visualizerTimer.IsEnabled)
+        {
+            _visualizerTimer.Stop();
+        }
+    }
+
+    private void RenderVisualizerFrame()
+    {
+        double w = VisualizerCanvas.ActualWidth;
+        double h = VisualizerCanvas.ActualHeight;
+        if (w <= 40 || h <= 6) return;
+
+        _visualizerService.CopyLevels(_bandLevels);
+        var mode = _settingsService.Current.VisualizerMode;
+
+        // Place spectrum across the text area to the right of the album art
+        double startX = 42;
+        double usableW = Math.Max(40, w - startX - 8);
+        int count = _visualizerBars.Length;
+        double gap = 3;
+        double barW = Math.Max(2.5, (usableW - gap * (count - 1)) / count);
+
+        for (int i = 0; i < count; i++)
+        {
+            float level = _bandLevels[i];
+            double barH = Math.Max(2, level * (h - 6));
+            var bar = _visualizerBars[i];
+            bar.Width = barW;
+            bar.Height = barH;
+            bar.Fill = _currentPalette.AccentBrush;
+
+            Canvas.SetLeft(bar, startX + i * (barW + gap));
+            if (mode == VisualizerStyle.Mirror)
+            {
+                Canvas.SetTop(bar, (h - barH) / 2.0);
+            }
+            else
+            {
+                Canvas.SetTop(bar, h - barH - 2);
+            }
         }
     }
 
@@ -246,7 +336,6 @@ public partial class WidgetWindow : Window
         RootBorder.Background = _isHovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
         RootBorder.BorderBrush = _isHovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
 
-        // Subtle ambient glow from album cover behind left edge
         var wash = new RadialGradientBrush
         {
             GradientOrigin = new Point(0.08, 0.5),
@@ -346,7 +435,9 @@ public partial class WidgetWindow : Window
     private void UpdateVisibilityAndPlacement(bool forceTopmostPulse = false)
     {
         var settings = _settingsService.Current;
-        var placement = _taskbarTracker.ComputePlacement(settings);
+        string? monitorDevice = _boundMonitorDevice ?? settings.TargetMonitorDevice;
+        var placement = _taskbarTracker.ComputePlacementForMonitor(settings, monitorDevice);
+        _lastOwnPlacement = placement;
 
         if (settings.IsFloatingMode)
         {
@@ -384,6 +475,7 @@ public partial class WidgetWindow : Window
             {
                 _shouldBeVisible = true;
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
+                SyncVisualizerTimer();
             }
         }
         else
@@ -396,6 +488,7 @@ public partial class WidgetWindow : Window
     {
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
+        SyncVisualizerTimer();
         _flyoutWindow.HideFlyout();
         AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
     }
@@ -532,8 +625,8 @@ public partial class WidgetWindow : Window
     {
         if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
 
-        var anchor = _taskbarTracker.GetFlyoutAnchorDipRect();
-        var workArea = _taskbarTracker.GetMonitorWorkAreaDipRect();
+        var anchor = TaskbarTracker.ToAnchorDipRect(_lastOwnPlacement);
+        var workArea = TaskbarTracker.ToWorkAreaDipRect(_lastOwnPlacement);
         _flyoutWindow.ToggleAt(anchor, workArea, _currentPalette);
     }
 

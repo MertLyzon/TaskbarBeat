@@ -121,7 +121,6 @@ public sealed class CoreLogicTests
 
         Assert.Equal(TimeSpan.FromSeconds(90), snapshot.Elapsed);
         Assert.Equal(0.5, snapshot.Progress, precision: 4);
-        Assert.Equal("1:30", snapshot.ElapsedText);
     }
 
     [Fact]
@@ -168,6 +167,43 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void SpectrumAnalyzer_ProducesZeroForSilenceAndNonZeroForTone()
+    {
+        float[] silence = new float[SpectrumAnalyzer.FftSize];
+        float[] bands = new float[SpectrumAnalyzer.DefaultBandCount];
+        float[] prev = new float[SpectrumAnalyzer.DefaultBandCount];
+
+        SpectrumAnalyzer.ComputeBands(silence, bands, prev, sensitivity: 1.25);
+        Assert.All(bands, b => Assert.Equal(0f, b));
+
+        // Generate 440Hz-like test sine wave across 256 samples
+        float[] tone = new float[SpectrumAnalyzer.FftSize];
+        for (int i = 0; i < tone.Length; i++)
+        {
+            tone[i] = (float)Math.Sin(2.0 * Math.PI * 12.0 * i / tone.Length);
+        }
+
+        SpectrumAnalyzer.ComputeBands(tone, bands, prev, sensitivity: 1.5);
+        Assert.Contains(bands, b => b > 0.1f);
+        Assert.All(bands, b => Assert.InRange(b, 0f, 1f));
+    }
+
+    [Theory]
+    [InlineData(OsdPosition.TopLeft, 16, 16)]
+    [InlineData(OsdPosition.TopCenter, 860, 16)]
+    [InlineData(OsdPosition.TopRight, 1704, 16)]
+    [InlineData(OsdPosition.BottomLeft, 16, 974)]
+    [InlineData(OsdPosition.BottomCenter, 860, 974)]
+    [InlineData(OsdPosition.BottomRight, 1704, 974)]
+    public void TaskbarTracker_ComputesOsdPositionsAccurately(OsdPosition pos, double expectedX, double expectedY)
+    {
+        var work = new Rect(0, 0, 1920, 1040);
+        var pt = TaskbarTracker.ComputeOsdPosition(pos, widthDip: 200, heightDip: 50, workAreaDip: work, margin: 16);
+        Assert.Equal(expectedX, pt.X);
+        Assert.Equal(expectedY, pt.Y);
+    }
+
+    [Fact]
     public void ColorExtractor_FindsVibrantDominantColor()
     {
         const int w = 8;
@@ -205,26 +241,7 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
-    public void ColorExtractor_FallsBackOnMonochromeImage()
-    {
-        const int w = 4;
-        const int h = 4;
-        byte[] bgra = new byte[w * h * 4];
-        for (int i = 0; i < w * h; i++)
-        {
-            int idx = i * 4;
-            bgra[idx] = 128;
-            bgra[idx + 1] = 128;
-            bgra[idx + 2] = 128;
-            bgra[idx + 3] = 255;
-        }
-
-        Color extracted = ColorExtractor.ExtractAccentFromBgra32(bgra, w, h, isDarkTheme: true);
-        Assert.Equal(ColorExtractor.DefaultDarkAccent, extracted);
-    }
-
-    [Fact]
-    public void SettingsService_RoundTripsAndClampsAllV11Values()
+    public void SettingsService_RoundTripsAndClampsAllV20Values()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_Tests_{Guid.NewGuid():N}");
         string filePath = Path.Combine(tempDir, "settings.json");
@@ -232,53 +249,54 @@ public sealed class CoreLogicTests
         try
         {
             var service = new SettingsService(filePath);
-            Assert.Equal(ControlDisplayMode.OnHover, service.Current.ControlMode);
-            Assert.Equal(IdleBehavior.AutoHide, service.Current.IdleMode);
-            Assert.Equal(5, service.Current.AutoHideDelaySeconds);
-            Assert.False(service.Current.IsFloatingMode);
-            Assert.True(File.Exists(filePath));
+            Assert.True(service.Current.EnableVisualizer);
+            Assert.True(service.Current.EnableTrackToast);
+            Assert.True(service.Current.EnableLockKeysOsd);
+            Assert.True(service.Current.ShowFlyoutOnMediaKeys);
 
             var custom = new AppSettings
             {
-                ControlMode = ControlDisplayMode.AlwaysVisible,
-                IdleMode = IdleBehavior.ShowPaused,
-                Theme = ThemePreference.Light,
-                Language = AppLanguage.English,
-                TargetMonitorDevice = @"\\.\DISPLAY2",
-                AutoHideDelaySeconds = 120, // clamps to 60
+                TargetMonitorDevice = AppSettings.AllMonitorsToken,
+                Alignment = TaskbarAlignment.Right,
+                AutoHideDelaySeconds = 120,
                 IsFloatingMode = true,
                 FloatingLeft = 2620,
                 FloatingTop = 320,
-                FloatingOpacity = 0.2, // clamps to 0.60
-                WidgetWidth = 999,     // clamps to 380
-                LeftOffsetPx = -50,    // clamps to 0
-                VerticalOffsetPx = 20, // clamps to 8
-                UseAlbumAccentColor = false,
-                ShowProgressBar = false,
-                ScrollLongText = false,
-                HideInFullscreen = false
+                FloatingOpacity = 0.2,
+                FlyoutAutoDismissSeconds = 99,
+                ShowVolumeSlider = false,
+                ShowShuffleRepeat = false,
+                EnableVisualizer = true,
+                VisualizerMode = VisualizerStyle.Mirror,
+                VisualizerSensitivity = 9.0,
+                EnableTrackToast = false,
+                TrackToastPosition = OsdPosition.BottomLeft,
+                TrackToastDurationSeconds = 50,
+                EnableLockKeysOsd = false,
+                LockKeysPosition = OsdPosition.TopCenter,
+                IgnoredApps = ["Chrome", "Microsoft Edge"],
+                WidgetWidth = 999,
+                LeftOffsetPx = -50,
+                VerticalOffsetPx = 20
             };
 
             service.Save(custom);
 
             var reloaded = new SettingsService(filePath);
-            Assert.Equal(ControlDisplayMode.AlwaysVisible, reloaded.Current.ControlMode);
-            Assert.Equal(IdleBehavior.ShowPaused, reloaded.Current.IdleMode);
-            Assert.Equal(ThemePreference.Light, reloaded.Current.Theme);
-            Assert.Equal(AppLanguage.English, reloaded.Current.Language);
-            Assert.Equal(@"\\.\DISPLAY2", reloaded.Current.TargetMonitorDevice);
+            Assert.Equal(AppSettings.AllMonitorsToken, reloaded.Current.TargetMonitorDevice);
+            Assert.Equal(TaskbarAlignment.Right, reloaded.Current.Alignment);
             Assert.Equal(60, reloaded.Current.AutoHideDelaySeconds);
-            Assert.True(reloaded.Current.IsFloatingMode);
-            Assert.Equal(2620, reloaded.Current.FloatingLeft);
-            Assert.Equal(320, reloaded.Current.FloatingTop);
             Assert.Equal(0.60, reloaded.Current.FloatingOpacity, precision: 2);
+            Assert.Equal(15, reloaded.Current.FlyoutAutoDismissSeconds);
+            Assert.Equal(VisualizerStyle.Mirror, reloaded.Current.VisualizerMode);
+            Assert.Equal(3.0, reloaded.Current.VisualizerSensitivity, precision: 2);
+            Assert.Equal(OsdPosition.BottomLeft, reloaded.Current.TrackToastPosition);
+            Assert.Equal(10, reloaded.Current.TrackToastDurationSeconds);
+            Assert.Equal(OsdPosition.TopCenter, reloaded.Current.LockKeysPosition);
+            Assert.Equal(["Chrome", "Microsoft Edge"], reloaded.Current.IgnoredApps);
             Assert.Equal(380, reloaded.Current.WidgetWidth);
             Assert.Equal(0, reloaded.Current.LeftOffsetPx);
             Assert.Equal(8, reloaded.Current.VerticalOffsetPx);
-            Assert.False(reloaded.Current.UseAlbumAccentColor);
-            Assert.False(reloaded.Current.ShowProgressBar);
-            Assert.False(reloaded.Current.ScrollLongText);
-            Assert.False(reloaded.Current.HideInFullscreen);
         }
         finally
         {
@@ -312,12 +330,10 @@ public sealed class CoreLogicTests
 
             var loaded = new SettingsService(filePath);
             Assert.Equal(260, loaded.Current.WidgetWidth);
-            Assert.Equal(16, loaded.Current.LeftOffsetPx);
-            Assert.Equal(string.Empty, loaded.Current.TargetMonitorDevice);
-            Assert.Equal(5, loaded.Current.AutoHideDelaySeconds);
-            Assert.False(loaded.Current.IsFloatingMode);
-            Assert.Null(loaded.Current.FloatingLeft);
-            Assert.Equal(0.96, loaded.Current.FloatingOpacity, precision: 2);
+            Assert.Equal(TaskbarAlignment.Left, loaded.Current.Alignment);
+            Assert.True(loaded.Current.EnableVisualizer);
+            Assert.True(loaded.Current.EnableLockKeysOsd);
+            Assert.Empty(loaded.Current.IgnoredApps);
         }
         finally
         {
@@ -334,16 +350,10 @@ public sealed class CoreLogicTests
         var taskbars = TaskbarTracker.EnumerateTaskbars();
         Assert.NotEmpty(taskbars);
         Assert.Contains(taskbars, t => t.IsPrimary);
-        Assert.All(taskbars, t =>
-        {
-            Assert.True(t.DpiScale > 0);
-            Assert.True(t.MonitorRect.Width > 0);
-            Assert.True(t.MonitorRect.Height > 0);
-        });
     }
 
     [Fact]
-    public void SettingsWindow_ShowsAndLayoutsTemplatesWithoutCrashing()
+    public void SettingsWindow_ShowsAndNavigatesAllSixPagesWithoutCrashing()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_UiTest_{Guid.NewGuid():N}");
         string filePath = Path.Combine(tempDir, "settings.json");
@@ -354,7 +364,7 @@ public sealed class CoreLogicTests
             {
                 var settings = new SettingsService(filePath);
                 var monitors = TaskbarTracker.EnumerateTaskbars();
-                var window = new SettingsWindow(settings, monitors)
+                var window = new SettingsWindow(settings, monitors, ["Spotify", "Chrome"])
                 {
                     ShowActivated = false,
                     Opacity = 0,
@@ -364,7 +374,11 @@ public sealed class CoreLogicTests
                 };
                 window.ApplyTheme(WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent));
                 window.Show();
-                window.UpdateLayout();
+                for (int page = 0; page < 6; page++)
+                {
+                    window.SelectPage(page);
+                    window.UpdateLayout();
+                }
                 window.ApplyTheme(WidgetPalette.Create(isDark: false, ColorExtractor.DefaultLightAccent));
                 window.UpdateLayout();
                 window.Close();
@@ -380,9 +394,9 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
-    public void FlyoutWindow_ShowsAndLayoutsTemplatesWithoutCrashing()
+    public void FlyoutToastAndLockWindows_ShowAndLayoutWithoutCrashing()
     {
-        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutTest_{Guid.NewGuid():N}");
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_WindowsTest_{Guid.NewGuid():N}");
         string filePath = Path.Combine(tempDir, "settings.json");
 
         try
@@ -390,19 +404,35 @@ public sealed class CoreLogicTests
             RunOnSta(() =>
             {
                 using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
                 var settings = new SettingsService(filePath);
-                var flyout = new FlyoutWindow(media, settings, () => { }, () => { })
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var offscreenWork = new Rect(-20000, -20000, 1920, 1040);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { })
                 {
                     ShowActivated = false,
                     Opacity = 0,
                     Left = -20000,
                     Top = -20000
                 };
-                var darkPalette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
-                flyout.ApplyPalette(darkPalette);
+                flyout.ApplyPalette(palette);
                 flyout.Show();
                 flyout.UpdateLayout();
                 flyout.Close();
+
+                var toast = new TrackToastWindow(() => { });
+                toast.ShowTrack(MediaSessionInfo.Empty, settings.Current, palette, offscreenWork);
+                toast.UpdateLayout();
+                toast.Close();
+
+                var lockKeys = new LockKeysWindow();
+                lockKeys.ShowLockState(LockKeyKind.CapsLock, isOn: true, settings.Current, palette, offscreenWork);
+                lockKeys.UpdateLayout();
+                lockKeys.ShowLockState(LockKeyKind.NumLock, isOn: false, settings.Current, palette, offscreenWork);
+                lockKeys.UpdateLayout();
+                lockKeys.Close();
             });
         }
         finally

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows.Media.Imaging;
 using TaskbarBeat.Models;
+using Windows.Media;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -9,6 +10,9 @@ namespace TaskbarBeat.Services;
 public sealed class MediaService : IDisposable
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private readonly HashSet<string> _seenAppNames = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _ignoredAppNames = new(StringComparer.OrdinalIgnoreCase);
+
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _activeSession;
     private string? _pinnedSessionId;
@@ -18,6 +22,23 @@ public sealed class MediaService : IDisposable
 
     public MediaSessionInfo CurrentMedia { get; private set; } = MediaSessionInfo.Empty;
     public event EventHandler<MediaSessionInfo>? MediaChanged;
+
+    public IReadOnlyList<string> GetSeenAppNames()
+    {
+        lock (_seenAppNames)
+        {
+            return _seenAppNames.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+    }
+
+    public void SetIgnoredApps(IEnumerable<string>? ignoredApps)
+    {
+        _ignoredAppNames = ignoredApps is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(ignoredApps.Where(s => !string.IsNullOrWhiteSpace(s)), StringComparer.OrdinalIgnoreCase);
+
+        _ = RefreshSessionsAsync();
+    }
 
     public async Task InitializeAsync()
     {
@@ -30,8 +51,9 @@ public sealed class MediaService : IDisposable
             _manager.CurrentSessionChanged += OnManagerChanged;
             await RefreshSessionsAsync();
         }
-        catch
+        catch (Exception ex)
         {
+            LoggerService.Warn($"SMTC initialize failed: {ex.Message}");
             Publish(MediaSessionInfo.Empty);
         }
     }
@@ -43,9 +65,27 @@ public sealed class MediaService : IDisposable
         await _refreshGate.WaitAsync();
         try
         {
-            var sessions = _manager.GetSessions();
-            var sessionList = sessions.ToList();
-            var chosen = SelectActiveSession(sessionList, _manager.GetCurrentSession());
+            var allRaw = _manager.GetSessions().ToList();
+            foreach (var s in allRaw)
+            {
+                string name = AppNameResolver.GetDisplayName(SafeGetSourceId(s));
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    lock (_seenAppNames) { _seenAppNames.Add(name); }
+                }
+            }
+
+            var sessionList = allRaw
+                .Where(s => !IsIgnored(s))
+                .ToList();
+
+            var systemCurrent = _manager.GetCurrentSession();
+            if (systemCurrent is not null && IsIgnored(systemCurrent))
+            {
+                systemCurrent = null;
+            }
+
+            var chosen = SelectActiveSession(sessionList, systemCurrent);
 
             if (!ReferenceEquals(chosen, _activeSession))
             {
@@ -79,7 +119,7 @@ public sealed class MediaService : IDisposable
     {
         if (_disposed || _manager is null || delta == 0) return;
 
-        var sessionList = _manager.GetSessions().ToList();
+        var sessionList = _manager.GetSessions().Where(s => !IsIgnored(s)).ToList();
         if (sessionList.Count <= 1) return;
 
         int currentIdx = -1;
@@ -101,40 +141,21 @@ public sealed class MediaService : IDisposable
     {
         var session = _activeSession;
         if (session is null) return;
-        try
-        {
-            await session.TryTogglePlayPauseAsync();
-        }
-        catch
-        {
-            // Session may have just closed
-        }
+        try { await session.TryTogglePlayPauseAsync(); } catch { }
     }
 
     public async Task NextAsync()
     {
         var session = _activeSession;
         if (session is null) return;
-        try
-        {
-            await session.TrySkipNextAsync();
-        }
-        catch
-        {
-        }
+        try { await session.TrySkipNextAsync(); } catch { }
     }
 
     public async Task PreviousAsync()
     {
         var session = _activeSession;
         if (session is null) return;
-        try
-        {
-            await session.TrySkipPreviousAsync();
-        }
-        catch
-        {
-        }
+        try { await session.TrySkipPreviousAsync(); } catch { }
     }
 
     public async Task SeekAsync(TimeSpan position)
@@ -151,10 +172,53 @@ public sealed class MediaService : IDisposable
         }
     }
 
+    public async Task ToggleShuffleAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            bool nextState = !(CurrentMedia.IsShuffleActive ?? false);
+            await session.TryChangeShuffleActiveAsync(nextState);
+            await RefreshSessionsAsync();
+        }
+        catch
+        {
+        }
+    }
+
+    public async Task CycleRepeatModeAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try
+        {
+            var next = CurrentMedia.RepeatMode switch
+            {
+                RepeatModeState.None => MediaPlaybackAutoRepeatMode.List,
+                RepeatModeState.All => MediaPlaybackAutoRepeatMode.Track,
+                _ => MediaPlaybackAutoRepeatMode.None
+            };
+            await session.TryChangeAutoRepeatModeAsync(next);
+            await RefreshSessionsAsync();
+        }
+        catch
+        {
+        }
+    }
+
     public bool FocusActiveApp()
     {
         if (!CurrentMedia.HasSession) return false;
         return AppNameResolver.TryFocusApp(CurrentMedia.SourceAppId);
+    }
+
+    private bool IsIgnored(GlobalSystemMediaTransportControlsSession session)
+    {
+        if (_ignoredAppNames.Count == 0) return false;
+        string rawId = SafeGetSourceId(session);
+        string display = AppNameResolver.GetDisplayName(rawId);
+        return _ignoredAppNames.Contains(display) || _ignoredAppNames.Contains(rawId);
     }
 
     private GlobalSystemMediaTransportControlsSession? SelectActiveSession(
@@ -173,20 +237,17 @@ public sealed class MediaService : IDisposable
                 string.Equals(SafeGetSourceId(s), _pinnedSessionId, StringComparison.OrdinalIgnoreCase));
             if (pinned is not null)
             {
-                // If user pinned a paused app, keep it until it closes
                 return pinned;
             }
 
             _pinnedSessionId = null;
         }
 
-        // Prefer actively playing system current session
         if (systemCurrent is not null && IsPlaying(systemCurrent))
         {
             return systemCurrent;
         }
 
-        // Otherwise prefer any actively playing session
         var playing = sessions.FirstOrDefault(IsPlaying);
         if (playing is not null)
         {
@@ -221,7 +282,6 @@ public sealed class MediaService : IDisposable
         }
         catch
         {
-            // Some players throw transiently during track changes
         }
 
         bool isPlaying = false;
@@ -230,6 +290,10 @@ public sealed class MediaService : IDisposable
         bool canPrev = true;
         bool canNext = true;
         bool canPlayPause = true;
+        bool? isShuffle = null;
+        bool canShuffle = false;
+        RepeatModeState repeatMode = RepeatModeState.None;
+        bool canRepeat = false;
 
         try
         {
@@ -238,12 +302,22 @@ public sealed class MediaService : IDisposable
             {
                 isPlaying = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 playbackRate = playback.PlaybackRate ?? 1.0;
+                isShuffle = playback.IsShuffleActive;
+                repeatMode = playback.AutoRepeatMode switch
+                {
+                    MediaPlaybackAutoRepeatMode.List => RepeatModeState.All,
+                    MediaPlaybackAutoRepeatMode.Track => RepeatModeState.One,
+                    _ => RepeatModeState.None
+                };
+
                 if (playback.Controls is not null)
                 {
                     canSeek = playback.Controls.IsPlaybackPositionEnabled;
                     canPrev = playback.Controls.IsPreviousEnabled;
                     canNext = playback.Controls.IsNextEnabled;
                     canPlayPause = playback.Controls.IsPlayPauseToggleEnabled || playback.Controls.IsPlayEnabled || playback.Controls.IsPauseEnabled;
+                    canShuffle = playback.Controls.IsShuffleEnabled;
+                    canRepeat = playback.Controls.IsRepeatEnabled;
                 }
             }
         }
@@ -305,6 +379,10 @@ public sealed class MediaService : IDisposable
             CanSkipPrevious: canPrev,
             CanSkipNext: canNext,
             CanPlayPause: canPlayPause,
+            IsShuffleActive: isShuffle,
+            CanShuffle: canShuffle,
+            RepeatMode: repeatMode,
+            CanRepeat: canRepeat,
             AvailableSources: availableNames,
             ActiveSessionIndex: activeIdx);
     }
@@ -340,26 +418,14 @@ public sealed class MediaService : IDisposable
 
     private static string SafeGetSourceId(GlobalSystemMediaTransportControlsSession session)
     {
-        try
-        {
-            return session.SourceAppUserModelId ?? string.Empty;
-        }
-        catch
-        {
-            return string.Empty;
-        }
+        try { return session.SourceAppUserModelId ?? string.Empty; }
+        catch { return string.Empty; }
     }
 
     private static bool IsPlaying(GlobalSystemMediaTransportControlsSession session)
     {
-        try
-        {
-            return session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-        }
-        catch
-        {
-            return false;
-        }
+        try { return session.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
+        catch { return false; }
     }
 
     private void AttachActiveSession()
@@ -379,21 +445,15 @@ public sealed class MediaService : IDisposable
             _activeSession.PlaybackInfoChanged -= OnSessionUpdated;
             _activeSession.TimelinePropertiesChanged -= OnSessionUpdated;
         }
-        catch
-        {
-        }
+        catch { }
         _activeSession = null;
     }
 
     private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
-    {
-        _ = RefreshSessionsAsync();
-    }
+        => _ = RefreshSessionsAsync();
 
     private void OnSessionUpdated(GlobalSystemMediaTransportControlsSession sender, object args)
-    {
-        _ = RefreshSessionsAsync();
-    }
+        => _ = RefreshSessionsAsync();
 
     private void Publish(MediaSessionInfo info)
     {
@@ -414,9 +474,7 @@ public sealed class MediaService : IDisposable
                 _manager.SessionsChanged -= OnManagerChanged;
                 _manager.CurrentSessionChanged -= OnManagerChanged;
             }
-            catch
-            {
-            }
+            catch { }
             _manager = null;
         }
 
