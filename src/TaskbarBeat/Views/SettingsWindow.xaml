@@ -2,113 +2,245 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="TaskbarBeat"
-        Width="440"
+        Width="492"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True"
+        Background="{DynamicResource FluentBg}"
+        Foreground="{DynamicResource FluentTextPrimary}"
         FontFamily="{StaticResource UiFont}">
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="680">
-        <StackPanel x:Name="RootPanel" Margin="20,16,20,18">
-            <TextBlock x:Name="HeaderTitle" Text="TaskbarBeat Ayarları" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
-            <TextBlock x:Name="HeaderSubtitle" Text="Değişiklikler görev çubuğunda anında uygulanır." FontSize="12" Opacity="0.75" Margin="0,0,0,14" />
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
 
-            <!-- Behavior Card -->
-            <Border x:Name="BehaviorCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
-                <StackPanel>
-                    <TextBlock x:Name="SecBehavior" Text="Davranış ve Görünüm" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" MaxHeight="620">
+            <StackPanel Margin="22,18,22,14">
+                <!-- Header -->
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="180" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LblControlMode" Text="Oynatma tuşları" VerticalAlignment="Center" FontSize="12.5" />
-                        <ComboBox x:Name="ControlModeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
-                    </Grid>
+                    <!-- Mini brand emblem -->
+                    <Border Grid.Column="0"
+                            Width="38"
+                            Height="38"
+                            CornerRadius="19"
+                            Background="{DynamicResource FluentAccent}"
+                            Margin="0,0,12,0"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Rectangle Width="3.5" Height="10" RadiusX="1.75" RadiusY="1.75" Fill="White" Margin="0,0,2.5,0" />
+                            <Rectangle Width="3.5" Height="18" RadiusX="1.75" RadiusY="1.75" Fill="White" Margin="0,0,2.5,0" />
+                            <Rectangle Width="3.5" Height="13" RadiusX="1.75" RadiusY="1.75" Fill="White" />
+                        </StackPanel>
+                    </Border>
 
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="180" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LblIdleMode" Text="Medya yokken" VerticalAlignment="Center" FontSize="12.5" />
-                        <ComboBox x:Name="IdleModeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
-                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="HeaderTitle"
+                                   Text="TaskbarBeat Ayarları"
+                                   FontSize="19"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FluentTextPrimary}" />
+                        <TextBlock x:Name="HeaderSubtitle"
+                                   Text="Değişiklikler anında uygulanır — canlı önizleme aktif."
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource FluentTextSecondary}"
+                                   Margin="0,1,0,0" />
+                    </StackPanel>
 
-                    <Grid Margin="0,0,0,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="180" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LblTheme" Text="Tema" VerticalAlignment="Center" FontSize="12.5" />
-                        <ComboBox x:Name="ThemeCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
-                    </Grid>
+                    <Border Grid.Column="2"
+                            CornerRadius="10"
+                            Padding="9,3"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource FluentControlBg}"
+                            BorderBrush="{DynamicResource FluentBorder}"
+                            BorderThickness="1">
+                        <TextBlock Text="v1.1.0"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FluentTextSecondary}" />
+                    </Border>
+                </Grid>
 
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="180" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LblLanguage" Text="Dil / Language" VerticalAlignment="Center" FontSize="12.5" />
-                        <ComboBox x:Name="LanguageCombo" Grid.Column="1" SelectionChanged="AnySetting_Changed" />
-                    </Grid>
-                </StackPanel>
-            </Border>
+                <!-- Card 1: Monitor, Mode & Position -->
+                <Border CornerRadius="10"
+                        Background="{DynamicResource FluentCardBg}"
+                        BorderBrush="{DynamicResource FluentBorder}"
+                        BorderThickness="1"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="SecPosition"
+                                   Text="Ekran, Mod ve Konum"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FluentTextPrimary}"
+                                   Margin="0,0,0,12" />
 
-            <!-- Position Card -->
-            <Border x:Name="PositionCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
-                <StackPanel>
-                    <TextBlock x:Name="SecPosition" Text="Konum ve Boyut" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblMonitor" Text="Hedef ekran" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="MonitorCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
 
-                    <Grid Margin="0,0,0,2">
-                        <TextBlock x:Name="LblWidth" Text="Genişlik" FontSize="12" />
-                        <TextBlock x:Name="ValWidth" Text="248 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
-                    </Grid>
-                    <Slider x:Name="WidthSlider" Minimum="180" Maximum="380" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblWindowMode" Text="Pencere modu" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="WindowModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
 
-                    <Grid Margin="0,0,0,2">
-                        <TextBlock x:Name="LblLeftOffset" Text="Sol kenar boşluğu" FontSize="12" />
-                        <TextBlock x:Name="ValLeftOffset" Text="12 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
-                    </Grid>
-                    <Slider x:Name="LeftOffsetSlider" Minimum="0" Maximum="400" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock x:Name="LblWidth" Text="Widget genişliği" FontSize="12" />
+                            <TextBlock x:Name="ValWidth" Text="248 px" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource FluentTextSecondary}" />
+                        </Grid>
+                        <Slider x:Name="WidthSlider" Style="{StaticResource FluentSlider}" Minimum="180" Maximum="380" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
 
-                    <Grid Margin="0,0,0,2">
-                        <TextBlock x:Name="LblVertOffset" Text="Dikey ince ayar" FontSize="12" />
-                        <TextBlock x:Name="ValVertOffset" Text="0 px" FontSize="12" HorizontalAlignment="Right" Opacity="0.8" />
-                    </Grid>
-                    <Slider x:Name="VertOffsetSlider" Minimum="-8" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" />
-                </StackPanel>
-            </Border>
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock x:Name="LblLeftOffset" Text="Sol kenar boşluğu" FontSize="12" />
+                            <TextBlock x:Name="ValLeftOffset" Text="12 px" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource FluentTextSecondary}" />
+                        </Grid>
+                        <Slider x:Name="LeftOffsetSlider" Style="{StaticResource FluentSlider}" Minimum="0" Maximum="400" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
 
-            <!-- Toggles Card -->
-            <Border x:Name="TogglesCard" CornerRadius="10" BorderThickness="1" Padding="14,12" Margin="0,0,0,10">
-                <StackPanel>
-                    <TextBlock x:Name="SecOptions" Text="Seçenekler" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock x:Name="LblVertOffset" Text="Dikey ince ayar" FontSize="12" />
+                            <TextBlock x:Name="ValVertOffset" Text="0 px" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource FluentTextSecondary}" />
+                        </Grid>
+                        <Slider x:Name="VertOffsetSlider" Style="{StaticResource FluentSlider}" Minimum="-8" Maximum="8" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" Margin="0,0,0,10" />
 
-                    <CheckBox x:Name="ChkAlbumAccent" Content="Albüm kapağından vurgu rengi al" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                    <CheckBox x:Name="ChkProgressBar" Content="Alt ilerleme çubuğunu göster" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                    <CheckBox x:Name="ChkScrollText" Content="Uzun şarkı başlıklarını kaydır" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                    <CheckBox x:Name="ChkHideFullscreen" Content="Tam ekran uygulama/oyunlarda gizle" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                    <CheckBox x:Name="ChkAutoStart" Content="Windows ile otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                </StackPanel>
-            </Border>
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock x:Name="LblFloatOpacity" Text="Yüzer pencere opaklığı" FontSize="12" />
+                            <TextBlock x:Name="ValFloatOpacity" Text="96%" FontSize="12" HorizontalAlignment="Right" Foreground="{DynamicResource FluentTextSecondary}" />
+                        </Grid>
+                        <Slider x:Name="FloatOpacitySlider" Style="{StaticResource FluentSlider}" Minimum="60" Maximum="100" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="AnySlider_Changed" />
+                    </StackPanel>
+                </Border>
 
-            <!-- Helpful tip -->
-            <Border x:Name="TipCard" CornerRadius="8" Padding="12,9" Margin="0,0,0,14">
-                <TextBlock x:Name="TipText"
-                           TextWrapping="Wrap"
-                           FontSize="11.5"
-                           Opacity="0.85"
-                           Text="İpucu: Sol alt köşeyi tamamen TaskbarBeat için kullanmak isterseniz Ayarlar > Kişiselleştirme > Görev çubuğu bölümünden Araç takımları'nı kapatabilirsiniz." />
-            </Border>
+                <!-- Card 2: Behavior & Theme -->
+                <Border CornerRadius="10"
+                        Background="{DynamicResource FluentCardBg}"
+                        BorderBrush="{DynamicResource FluentBorder}"
+                        BorderThickness="1"
+                        Padding="16,14"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="SecBehavior"
+                                   Text="Davranış ve Görünüm"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FluentTextPrimary}"
+                                   Margin="0,0,0,12" />
 
-            <!-- Footer buttons -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblControlMode" Text="Oynatma tuşları" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="ControlModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblIdleMode" Text="Medya yokken" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="IdleModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblHideDelay" Text="Gizleme gecikmesi" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="HideDelayCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblTheme" Text="Tema" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="ThemeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LblLanguage" Text="Dil / Language" VerticalAlignment="Center" FontSize="12.5" />
+                            <ComboBox x:Name="LanguageCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Card 3: Options (Toggle Switches) -->
+                <Border CornerRadius="10"
+                        Background="{DynamicResource FluentCardBg}"
+                        BorderBrush="{DynamicResource FluentBorder}"
+                        BorderThickness="1"
+                        Padding="16,12"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="SecOptions"
+                                   Text="Seçenekler"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource FluentTextPrimary}"
+                                   Margin="0,0,0,8" />
+
+                        <CheckBox x:Name="ChkAlbumAccent" Style="{StaticResource FluentToggleSwitch}" Content="Albüm kapağından vurgu rengi al" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                        <CheckBox x:Name="ChkProgressBar" Style="{StaticResource FluentToggleSwitch}" Content="Alt ilerleme çubuğunu göster" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                        <CheckBox x:Name="ChkScrollText" Style="{StaticResource FluentToggleSwitch}" Content="Uzun şarkı başlıklarını kaydır" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                        <CheckBox x:Name="ChkHideFullscreen" Style="{StaticResource FluentToggleSwitch}" Content="Aynı ekrandaki tam ekran uygulama/oyunlarda gizle" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                        <CheckBox x:Name="ChkAutoStart" Style="{StaticResource FluentToggleSwitch}" Content="Windows ile otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Tip Banner -->
+                <Border x:Name="TipCard"
+                        CornerRadius="8"
+                        Padding="12,10"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource FluentBorder}">
+                    <TextBlock x:Name="TipText"
+                               TextWrapping="Wrap"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource FluentTextSecondary}"
+                               Text="İpucu: Mini kartın sağ üstündeki ayır (↗) simgesine tıklayarak oynatıcıyı görev çubuğundan ayırıp istediğiniz ekrana sürükleyebilirsiniz." />
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer Bar -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource FluentCardBg}"
+                BorderBrush="{DynamicResource FluentBorder}"
+                BorderThickness="0,1,0,0"
+                Padding="22,12">
             <Grid>
-                <Button x:Name="ResetBtn" Content="Varsayılana Sıfırla" Padding="12,6" HorizontalAlignment="Left" Click="ResetBtn_Click" Cursor="Hand" />
-                <Button x:Name="CloseBtn" Content="Kapat" Padding="18,6" HorizontalAlignment="Right" Click="CloseBtn_Click" Cursor="Hand" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button x:Name="LogsBtn" Style="{StaticResource FluentButton}" Content="Log Klasörü" Margin="0,0,8,0" Click="LogsBtn_Click" />
+                    <Button x:Name="ResetBtn" Style="{StaticResource FluentButton}" Content="Varsayılana Sıfırla" Click="ResetBtn_Click" />
+                </StackPanel>
+                <Button x:Name="CloseBtn" Style="{StaticResource FluentAccentButton}" Content="Kapat" MinWidth="92" HorizontalAlignment="Right" Click="CloseBtn_Click" />
             </Grid>
-        </StackPanel>
-    </ScrollViewer>
+        </Border>
+    </Grid>
 </Window>

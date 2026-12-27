@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -16,24 +17,28 @@ public partial class FlyoutWindow : Window
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
     private readonly Action _openSettings;
+    private readonly Action _toggleFloatingMode;
     private readonly DispatcherTimer _timelineTimer;
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette? _palette;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
+    private bool _isFloatingMode;
     private bool _isDraggingSlider;
     private bool _updatingSliderProgrammatically;
 
     public FlyoutWindow(
         MediaService mediaService,
         SettingsService settingsService,
-        Action openSettings)
+        Action openSettings,
+        Action toggleFloatingMode)
     {
         InitializeComponent();
 
         _mediaService = mediaService;
         _settingsService = settingsService;
         _openSettings = openSettings;
+        _toggleFloatingMode = toggleFloatingMode;
 
         _timelineTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -49,6 +54,7 @@ public partial class FlyoutWindow : Window
 
         Deactivated += (_, _) =>
         {
+            if (_isFloatingMode) return;
             _lastDeactivatedUtc = DateTime.UtcNow;
             HideFlyout();
         };
@@ -64,14 +70,58 @@ public partial class FlyoutWindow : Window
 
         _settingsService.SettingsChanged += (_, _) =>
         {
-            Dispatcher.BeginInvoke(UpdateMediaUi);
+            Dispatcher.BeginInvoke(() =>
+            {
+                UpdateMediaUi();
+                UpdateFloatingChrome();
+            });
         };
 
         Closed += (_, _) => _timelineTimer.Stop();
     }
 
-    public void ToggleAt(Rect widgetAnchorDipRect, WidgetPalette palette)
+    public void SyncFloatingState(
+        AppSettings settings,
+        Rect widgetAnchorDipRect,
+        Rect monitorWorkAreaDipRect,
+        WidgetPalette palette)
     {
+        bool wasFloating = _isFloatingMode;
+        _isFloatingMode = settings.IsFloatingMode;
+
+        ApplyPalette(palette);
+        UpdateFloatingChrome();
+
+        if (_isFloatingMode)
+        {
+            _currentMedia = _mediaService.CurrentMedia;
+            UpdateMediaUi();
+            CardBorder.Opacity = settings.FloatingOpacity;
+
+            if (!IsVisible || !wasFloating)
+            {
+                var pos = ResolveFloatingPosition(settings, widgetAnchorDipRect, monitorWorkAreaDipRect);
+                Left = pos.X;
+                Top = pos.Y;
+                Show();
+                _timelineTimer.Start();
+            }
+        }
+        else if (wasFloating)
+        {
+            CardBorder.Opacity = 1.0;
+            HideFlyout();
+        }
+    }
+
+    public void ToggleAt(Rect widgetAnchorDipRect, Rect monitorWorkAreaDipRect, WidgetPalette palette)
+    {
+        if (_isFloatingMode)
+        {
+            if (IsVisible) Activate();
+            return;
+        }
+
         if (IsVisible)
         {
             HideFlyout();
@@ -86,39 +136,38 @@ public partial class FlyoutWindow : Window
 
         _currentMedia = _mediaService.CurrentMedia;
         ApplyPalette(palette);
+        UpdateFloatingChrome();
         UpdateMediaUi();
 
-        // Measure desired height before positioning
         UpdateLayout();
         double desiredHeight = ActualHeight > 0 ? ActualHeight : 236;
         double desiredWidth = ActualWidth > 0 ? ActualWidth : Width;
 
-        var workArea = SystemParameters.WorkArea;
         double left = widgetAnchorDipRect.Left - 8;
-        if (left + desiredWidth > workArea.Right)
+        if (left + desiredWidth > monitorWorkAreaDipRect.Right)
         {
-            left = workArea.Right - desiredWidth;
+            left = monitorWorkAreaDipRect.Right - desiredWidth;
         }
-        if (left < workArea.Left)
+        if (left < monitorWorkAreaDipRect.Left)
         {
-            left = workArea.Left;
+            left = monitorWorkAreaDipRect.Left;
         }
 
         double top = widgetAnchorDipRect.Top - desiredHeight;
-        if (top < workArea.Top)
+        if (top < monitorWorkAreaDipRect.Top)
         {
-            top = workArea.Top;
+            top = monitorWorkAreaDipRect.Top;
         }
 
         Left = left;
         Top = top;
+        CardBorder.Opacity = 1.0;
 
         Show();
         UpdateLayout();
-        // Re-align bottom edge precisely after first render pass
         if (ActualHeight > 0)
         {
-            Top = Math.Max(workArea.Top, widgetAnchorDipRect.Top - ActualHeight);
+            Top = Math.Max(monitorWorkAreaDipRect.Top, widgetAnchorDipRect.Top - ActualHeight);
         }
 
         Activate();
@@ -138,6 +187,7 @@ public partial class FlyoutWindow : Window
 
     public void HideFlyout()
     {
+        if (_isFloatingMode) return;
         _timelineTimer.Stop();
         if (IsVisible)
         {
@@ -151,8 +201,8 @@ public partial class FlyoutWindow : Window
 
         CardBorder.Background = palette.FlyoutBackgroundBrush;
         CardBorder.BorderBrush = palette.BorderBrush;
+        DragHandle.Background = palette.SecondaryTextBrush;
 
-        // Ambient glow gradient tinted by album accent color
         var radial = new RadialGradientBrush
         {
             GradientOrigin = new Point(0.15, 0.1),
@@ -169,6 +219,7 @@ public partial class FlyoutWindow : Window
         SourceBadge.Background = palette.BadgeBackgroundBrush;
         SourceDot.Fill = palette.AccentBrush;
         SourceText.Foreground = palette.PrimaryTextBrush;
+        SourceLaunchGlyph.Foreground = palette.SecondaryTextBrush;
         SwitchCountText.Foreground = palette.SecondaryTextBrush;
 
         FlyoutTitleText.Foreground = palette.PrimaryTextBrush;
@@ -187,10 +238,55 @@ public partial class FlyoutWindow : Window
 
         ApplyIconBtnTheme(SwitchPrevBtn, palette);
         ApplyIconBtnTheme(SwitchNextBtn, palette);
-        ApplyIconBtnTheme(OpenAppBtn, palette);
+        ApplyIconBtnTheme(FloatToggleBtn, palette);
         ApplyIconBtnTheme(SettingsBtn, palette);
         ApplyIconBtnTheme(PrevBtn, palette);
         ApplyIconBtnTheme(NextBtn, palette);
+    }
+
+    private void UpdateFloatingChrome()
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        DragHandle.Visibility = _isFloatingMode ? Visibility.Visible : Visibility.Collapsed;
+        FloatToggleGlyph.Text = _isFloatingMode ? "\uE944" : "\uE8A7";
+        FloatToggleBtn.ToolTip = _isFloatingMode
+            ? (tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar")
+            : (tr ? "Yüzer pencereye ayır (sürüklenebilir)" : "Detach as floating window");
+
+        if (_isFloatingMode)
+        {
+            CardBorder.BeginAnimation(OpacityProperty, null);
+            CardBorder.Opacity = _settingsService.Current.FloatingOpacity;
+            CardBorder.RenderTransform = Transform.Identity;
+        }
+    }
+
+    private Point ResolveFloatingPosition(AppSettings settings, Rect widgetAnchor, Rect workArea)
+    {
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : 240;
+
+        if (settings.FloatingLeft.HasValue && settings.FloatingTop.HasValue)
+        {
+            double x = settings.FloatingLeft.Value;
+            double y = settings.FloatingTop.Value;
+
+            // Clamp to virtual desktop so a disconnected monitor never hides the floating window
+            double vx = SystemParameters.VirtualScreenLeft;
+            double vy = SystemParameters.VirtualScreenTop;
+            double vr = vx + SystemParameters.VirtualScreenWidth;
+            double vb = vy + SystemParameters.VirtualScreenHeight;
+
+            bool isVisible = x + 60 >= vx && x <= vr - 60 && y + 40 >= vy && y <= vb - 40;
+            if (isVisible)
+            {
+                return new Point(x, y);
+            }
+        }
+
+        double defaultX = Math.Max(workArea.Left + 16, widgetAnchor.Left);
+        double defaultY = Math.Max(workArea.Top + 16, widgetAnchor.Top - h - 8);
+        return new Point(defaultX, defaultY);
     }
 
     private static void ApplyIconBtnTheme(Button button, WidgetPalette palette)
@@ -203,17 +299,21 @@ public partial class FlyoutWindow : Window
     {
         bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
 
-        OpenAppBtn.ToolTip = tr ? "Oynatıcıyı öne getir" : "Focus player app";
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
         PrevBtn.ToolTip = tr ? "Önceki" : "Previous";
         NextBtn.ToolTip = tr ? "Sonraki" : "Next";
         PlayPauseBtn.ToolTip = _currentMedia.IsPlaying
             ? (tr ? "Duraklat" : "Pause")
             : (tr ? "Oynat" : "Play");
+        FloatToggleBtn.ToolTip = _isFloatingMode
+            ? (tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar")
+            : (tr ? "Yüzer pencereye ayır (sürüklenebilir)" : "Detach as floating window");
 
         if (!_currentMedia.HasSession)
         {
             SourceText.Text = "TaskbarBeat";
+            SourceBadge.ToolTip = null;
+            SourceLaunchGlyph.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
             FlyoutTitleText.Text = tr ? "Çalan medya yok" : "No media playing";
             FlyoutArtistText.Text = tr ? "Spotify, tarayıcı veya VLC başlatın" : "Start Spotify, browser, or VLC";
@@ -229,6 +329,11 @@ public partial class FlyoutWindow : Window
         }
 
         SourceText.Text = _currentMedia.SourceDisplayName;
+        SourceBadge.ToolTip = tr
+            ? $"{_currentMedia.SourceDisplayName} uygulamasını öne getir"
+            : $"Focus {_currentMedia.SourceDisplayName}";
+        SourceLaunchGlyph.Visibility = Visibility.Visible;
+
         if (_currentMedia.SessionCount > 1)
         {
             SourceSwitcher.Visibility = Visibility.Visible;
@@ -288,6 +393,40 @@ public partial class FlyoutWindow : Window
         _updatingSliderProgrammatically = false;
     }
 
+    private void CardBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isFloatingMode) return;
+        if (IsInteractiveElement(e.OriginalSource as DependencyObject)) return;
+
+        try
+        {
+            DragMove();
+            double newLeft = Left;
+            double newTop = Top;
+            _settingsService.Update(s =>
+            {
+                s.FloatingLeft = Math.Round(newLeft);
+                s.FloatingTop = Math.Round(newTop);
+            });
+        }
+        catch
+        {
+            // Ignore transient DragMove state exceptions
+        }
+    }
+
+    private static bool IsInteractiveElement(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is ButtonBase or Slider or Thumb) return true;
+            if (source is FrameworkElement fe && fe.Name == "SourceBadge") return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+
+        return false;
+    }
+
     private void SeekSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (_currentMedia.CanSeek && _currentMedia.HasValidTimeline)
@@ -319,7 +458,7 @@ public partial class FlyoutWindow : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        if (e.Key == Key.Escape && !_isFloatingMode)
         {
             HideFlyout();
         }
@@ -333,13 +472,19 @@ public partial class FlyoutWindow : Window
 
     private void OpenApp_Click(object sender, RoutedEventArgs e)
     {
+        if (!_currentMedia.HasSession) return;
         _mediaService.FocusActiveApp();
-        HideFlyout();
+        if (!_isFloatingMode) HideFlyout();
+    }
+
+    private void FloatToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _toggleFloatingMode();
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        HideFlyout();
+        if (!_isFloatingMode) HideFlyout();
         _openSettings();
     }
 }

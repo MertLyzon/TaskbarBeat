@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-1.0.0.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-1.1.0.exe`** and double-click to install.
    - Includes the .NET 8 runtime (no extra downloads needed)
    - Installs per-user (no admin password required)
    - Supports Turkish & English setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean Uninstall
-2. **Portable ZIP:** Download **`TaskbarBeat-1.0.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-1.1.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -31,6 +31,9 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
   - Automatically hides when nothing is playing (configurable: *Auto-hide*, *Keep paused track*, or *Show placeholder*).
   - Automatically hides during fullscreen games and videos.
   - Automatically hides when Windows taskbar auto-hide collapses.
+- **Multi-Monitor & Taskbar Z-Order Hardening** — Choose which display's taskbar hosts TaskbarBeat (`Display 1`, `Display 2`, etc.), per-monitor fullscreen hiding (games/video on Display 2 won't hide Display 1!), and automatic Z-order recovery.
+- **Detachable Floating Mini-Player Mode** — Click the top-right detach button on the mini card to pop it out into a draggable, topmost floating player anywhere across your monitors (with configurable opacity & saved position). Click dock to snap it right back to the taskbar.
+- **Smart Idle Grace Delay** — Optional auto-hide delay (`0s`, `3s`, `5s`, `15s`, `30s`) prevents abrupt flicker on brief pauses or track changes; live preview keeps the widget visible while Settings is open.
 - **Multi-Source Switching** — Scroll the mouse wheel over the widget (or use the `< 1/2 >` switcher in the flyout) to switch between open players (e.g., Spotify & YouTube).
 - **Smooth Marquee & Mini Equalizer** — Long song titles scroll smoothly when overflowing, accompanied by a subtle 3-bar playing animation.
 - **Focus-Safe** — Uses `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW` so clicking the widget never steals focus from active windows or games.
@@ -75,9 +78,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 1.0.0
+.\scripts\publish.ps1 -Version 1.1.0
 ```
-Outputs both `publish/release/TaskbarBeat-Setup-1.0.0.exe` (via Inno Setup) and `publish/release/TaskbarBeat-1.0.0-win-x64-portable.zip`.
+Outputs both `publish/release/TaskbarBeat-Setup-1.1.0.exe` (via Inno Setup) and `publish/release/TaskbarBeat-1.1.0-win-x64-portable.zip`.
 
 Configuration is persisted automatically at `%AppData%\TaskbarBeat\settings.json`.
 
@@ -88,10 +91,10 @@ Configuration is persisted automatically at `%AppData%\TaskbarBeat\settings.json
 **TaskbarBeat**, Windows 11 görev çubuğunun sol alt köşesindeki (Widgets alanı) boşluğu ücretli uygulamalara gerek kalmadan işlevsel bir **Şimdi Çalıyor** medya çubuğuna dönüştüren ücretsiz ve açık kaynaklı (MIT) bir sistem tepsisi uygulamasıdır.
 
 ### İndirme ve Kurulum
-**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-1.0.0.exe`** dosyasını indirip çift tıklayarak kurabilirsiniz:
+**[Son Sürüm (Releases)](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** sayfasından **`TaskbarBeat-Setup-1.1.0.exe`** dosyasını indirip çift tıklayarak kurabilirsiniz:
 - Ekstra .NET kurulumu gerektirmez (her şey tek kurulum dosyasının içindedir).
 - Türkçe kurulum sihirbazı, *Windows ile otomatik başlatma* seçeneği ve temiz kaldırıcı içerir.
-- Kurulumsuz kullanmak isterseniz aynı sayfadan **`TaskbarBeat-1.0.0-win-x64-portable.zip`** dosyasını indirip çalıştırabilirsiniz.
+- Kurulumsuz kullanmak isterseniz aynı sayfadan **`TaskbarBeat-1.1.0-win-x64-portable.zip`** dosyasını indirip çalıştırabilirsiniz.
 
 ### Öne Çıkan Özellikler
 - **Ek kurulum/API gerektirmez:** Windows SMTC üzerinden Spotify, YouTube (Chrome/Edge/Firefox/Brave), Apple Music, VLC ve diğer tüm oynatıcılarla doğrudan çalışır.

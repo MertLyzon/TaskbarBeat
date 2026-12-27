@@ -19,15 +19,19 @@ public partial class WidgetWindow : Window
     private readonly TaskbarTracker _taskbarTracker;
     private readonly FlyoutWindow _flyoutWindow;
     private readonly Action _openSettings;
+    private readonly Action _toggleFloatingMode;
     private readonly Action _exitApp;
     private readonly DispatcherTimer _progressTimer;
 
     private IntPtr _hwnd;
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette _currentPalette;
+    private DateTime _lastPlayingUtc = DateTime.MinValue;
     private bool _isHovered;
     private bool _isManuallyHidden;
+    private bool _settingsPreviewActive;
     private bool _shouldBeVisible;
+    private int _animationToken;
     private string _lastMarqueeKey = string.Empty;
     private Storyboard? _eqStoryboard;
     private Storyboard? _titleMarquee;
@@ -40,6 +44,7 @@ public partial class WidgetWindow : Window
         TaskbarTracker taskbarTracker,
         FlyoutWindow flyoutWindow,
         Action openSettings,
+        Action toggleFloatingMode,
         Action exitApp)
     {
         InitializeComponent();
@@ -50,6 +55,7 @@ public partial class WidgetWindow : Window
         _taskbarTracker = taskbarTracker;
         _flyoutWindow = flyoutWindow;
         _openSettings = openSettings;
+        _toggleFloatingMode = toggleFloatingMode;
         _exitApp = exitApp;
 
         _currentPalette = WidgetPalette.Create(
@@ -75,7 +81,21 @@ public partial class WidgetWindow : Window
     public void SetManuallyHidden(bool hidden)
     {
         _isManuallyHidden = hidden;
-        UpdateVisibilityAndPlacement();
+        UpdateVisibilityAndPlacement(forceTopmostPulse: !hidden);
+    }
+
+    public void SetSettingsPreviewActive(bool active)
+    {
+        _settingsPreviewActive = active;
+        UpdateMediaUi(_currentMedia);
+        UpdateVisibilityAndPlacement(forceTopmostPulse: active);
+    }
+
+    public void RefreshNow()
+    {
+        ApplyPaletteAndControls();
+        UpdateMediaUi(_currentMedia);
+        UpdateVisibilityAndPlacement(forceTopmostPulse: true);
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -91,7 +111,7 @@ public partial class WidgetWindow : Window
         BuildEqualizerAnimation();
         ApplyPaletteAndControls();
         UpdateMediaUi(_mediaService.CurrentMedia);
-        UpdateVisibilityAndPlacement();
+        UpdateVisibilityAndPlacement(forceTopmostPulse: true);
         _progressTimer.Start();
     }
 
@@ -111,6 +131,11 @@ public partial class WidgetWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             _currentMedia = info;
+            if (info.HasSession && info.IsPlaying)
+            {
+                _lastPlayingUtc = DateTime.UtcNow;
+            }
+
             UpdateMediaUi(info);
             UpdateVisibilityAndPlacement();
         });
@@ -123,7 +148,7 @@ public partial class WidgetWindow : Window
             _lastMarqueeKey = string.Empty;
             ApplyPaletteAndControls();
             UpdateMediaUi(_currentMedia);
-            UpdateVisibilityAndPlacement();
+            UpdateVisibilityAndPlacement(forceTopmostPulse: true);
         });
     }
 
@@ -134,7 +159,7 @@ public partial class WidgetWindow : Window
 
     private void OnPlacementUpdated(object? sender, TaskbarPlacement _)
     {
-        Dispatcher.BeginInvoke(UpdateVisibilityAndPlacement);
+        Dispatcher.BeginInvoke(() => UpdateVisibilityAndPlacement());
     }
 
     private void UpdateMediaUi(MediaSessionInfo info)
@@ -144,10 +169,19 @@ public partial class WidgetWindow : Window
 
         ApplyPaletteAndControls();
 
-        if (!info.HasSession || (!info.HasTitle && settings.IdleMode == IdleBehavior.ShowPlaceholder))
+        if (!info.HasSession || !info.HasTitle)
         {
-            TitleText.Text = tr ? "Medya yok" : "No media";
-            ArtistText.Text = tr ? "Oynatıcı bekleniyor" : "Waiting for player";
+            if (_settingsPreviewActive)
+            {
+                TitleText.Text = "TaskbarBeat";
+                ArtistText.Text = tr ? "Canlı önizleme" : "Live preview";
+            }
+            else
+            {
+                TitleText.Text = tr ? "Medya yok" : "No media";
+                ArtistText.Text = tr ? "Oynatıcı bekleniyor" : "Waiting for player";
+            }
+
             ArtImage.Source = null;
             ArtFallbackIcon.Visibility = Visibility.Visible;
             EqBadge.Visibility = Visibility.Collapsed;
@@ -212,6 +246,19 @@ public partial class WidgetWindow : Window
         RootBorder.Background = _isHovered ? _currentPalette.HoverSurfaceBrush : _currentPalette.SurfaceBrush;
         RootBorder.BorderBrush = _isHovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
 
+        // Subtle ambient glow from album cover behind left edge
+        var wash = new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.08, 0.5),
+            Center = new Point(0.08, 0.5),
+            RadiusX = 0.55,
+            RadiusY = 1.2
+        };
+        wash.GradientStops.Add(new GradientStop(Color.FromArgb(isDark ? (byte)0x26 : (byte)0x1C, accent.R, accent.G, accent.B), 0));
+        wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
+        wash.Freeze();
+        AmbientWash.Background = wash;
+
         TitleText.Foreground = _currentPalette.PrimaryTextBrush;
         ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
         ArtBorder.Background = _currentPalette.ArtFallbackBrush;
@@ -224,7 +271,6 @@ public partial class WidgetWindow : Window
         ProgressTrack.Background = _currentPalette.ProgressTrackBrush;
         ProgressFill.Background = _currentPalette.AccentBrush;
 
-        // Smooth horizontal gradient behind hover buttons so they read cleanly over song titles
         var grad = new LinearGradientBrush
         {
             StartPoint = new Point(0, 0.5),
@@ -257,8 +303,6 @@ public partial class WidgetWindow : Window
             HoverControlsOverlay.Opacity = 1;
             HoverControlsOverlay.IsHitTestVisible = true;
         }
-
-        _flyoutWindow.ApplyPalette(_currentPalette);
     }
 
     private void ApplyButtonTheme(Button btn)
@@ -299,14 +343,25 @@ public partial class WidgetWindow : Window
         }
     }
 
-    private void UpdateVisibilityAndPlacement()
+    private void UpdateVisibilityAndPlacement(bool forceTopmostPulse = false)
     {
         var settings = _settingsService.Current;
         var placement = _taskbarTracker.ComputePlacement(settings);
 
-        bool mediaAllowsShow = settings.IdleMode switch
+        if (settings.IsFloatingMode)
         {
-            IdleBehavior.AutoHide => _currentMedia.HasSession && _currentMedia.IsPlaying,
+            HideWidget();
+            return;
+        }
+
+        bool withinGraceWindow = _currentMedia.HasSession
+                                 && _currentMedia.HasTitle
+                                 && _lastPlayingUtc != DateTime.MinValue
+                                 && (DateTime.UtcNow - _lastPlayingUtc).TotalSeconds < settings.AutoHideDelaySeconds;
+
+        bool mediaAllowsShow = _settingsPreviewActive || _isHovered || _flyoutWindow.IsVisible || settings.IdleMode switch
+        {
+            IdleBehavior.AutoHide => (_currentMedia.HasSession && _currentMedia.IsPlaying) || withinGraceWindow,
             IdleBehavior.ShowPaused => _currentMedia.HasSession && _currentMedia.HasTitle,
             IdleBehavior.ShowPlaceholder => true,
             _ => _currentMedia.HasSession && _currentMedia.IsPlaying
@@ -314,8 +369,7 @@ public partial class WidgetWindow : Window
 
         bool visible = !_isManuallyHidden
                        && mediaAllowsShow
-                       && !placement.IsTaskbarHidden
-                       && !placement.IsFullscreenOccluded;
+                       && (_settingsPreviewActive || (!placement.IsTaskbarHidden && !placement.IsFullscreenOccluded));
 
         if (visible)
         {
@@ -324,7 +378,7 @@ public partial class WidgetWindow : Window
                 Visibility = Visibility.Visible;
             }
 
-            TaskbarTracker.ApplyPlacement(_hwnd, placement);
+            _taskbarTracker.ApplyPlacement(_hwnd, placement, forceTopmostPulse);
 
             if (!_shouldBeVisible)
             {
@@ -332,16 +386,23 @@ public partial class WidgetWindow : Window
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
             }
         }
-        else if (_shouldBeVisible || RootBorder.Opacity > 0.01)
+        else
         {
-            _shouldBeVisible = false;
-            _flyoutWindow.HideFlyout();
-            AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
+            HideWidget();
         }
+    }
+
+    private void HideWidget()
+    {
+        if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
+        _shouldBeVisible = false;
+        _flyoutWindow.HideFlyout();
+        AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
     }
 
     private void AnimateRootOpacity(double target, int durationMs, bool collapseWhenDone)
     {
+        int token = ++_animationToken;
         var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(durationMs))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
@@ -351,7 +412,7 @@ public partial class WidgetWindow : Window
         {
             anim.Completed += (_, _) =>
             {
-                if (!_shouldBeVisible)
+                if (token == _animationToken && !_shouldBeVisible)
                 {
                     Visibility = Visibility.Collapsed;
                 }
@@ -472,7 +533,8 @@ public partial class WidgetWindow : Window
         if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
 
         var anchor = _taskbarTracker.GetFlyoutAnchorDipRect();
-        _flyoutWindow.ToggleAt(anchor, _currentPalette);
+        var workArea = _taskbarTracker.GetMonitorWorkAreaDipRect();
+        _flyoutWindow.ToggleAt(anchor, workArea, _currentPalette);
     }
 
     private async void Root_MouseDown(object sender, MouseButtonEventArgs e)
@@ -541,6 +603,7 @@ public partial class WidgetWindow : Window
             ? (tr ? $"{_currentMedia.SourceDisplayName} Uygulamasını Aç" : $"Open {_currentMedia.SourceDisplayName}")
             : (tr ? "Uygulamayı Aç" : "Open App");
         CtxOpenApp.IsEnabled = _currentMedia.HasSession;
+        CtxDetach.Header = tr ? "Yüzer Pencereye Ayır" : "Detach to Floating Window";
         CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
         CtxExit.Header = tr ? "Çıkış" : "Exit";
     }
@@ -550,6 +613,7 @@ public partial class WidgetWindow : Window
     private async void CtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
     private async void CtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
     private void CtxOpenApp_Click(object sender, RoutedEventArgs e) => _mediaService.FocusActiveApp();
+    private void CtxDetach_Click(object sender, RoutedEventArgs e) => _toggleFloatingMode();
     private void CtxSettings_Click(object sender, RoutedEventArgs e) => _openSettings();
     private void CtxExit_Click(object sender, RoutedEventArgs e) => _exitApp();
 }

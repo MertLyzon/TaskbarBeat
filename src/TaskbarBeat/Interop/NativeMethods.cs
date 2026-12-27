@@ -12,23 +12,30 @@ internal static class NativeMethods
     public const int WS_EX_NOACTIVATE = 0x08000000;
 
     public static readonly IntPtr HWND_TOPMOST = new(-1);
+    public static readonly IntPtr HWND_NOTOPMOST = new(-2);
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_SHOWWINDOW = 0x0040;
 
+    public const uint GW_HWNDPREV = 3;
+
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
-    public const uint EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+    public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
 
     public const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    public const uint MONITOR_DEFAULTTONEAREST = 2;
+    public const uint MONITORINFOF_PRIMARY = 1;
     public const int SW_RESTORE = 9;
 
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWCP_ROUND = 2;
+
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     public delegate void WinEventDelegate(
         IntPtr hWinEventHook,
@@ -60,19 +67,31 @@ internal static class NativeMethods
 
         public int Width => Right - Left;
         public int Height => Bottom - Top;
+
+        public bool EqualsRect(RECT other)
+            => Left == other.Left && Top == other.Top && Right == other.Right && Bottom == other.Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    public struct MONITORINFO
+    public struct MONITORINFOEX
     {
         public int cbSize;
         public RECT rcMonitor;
         public RECT rcWork;
         public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -146,7 +165,7 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX lpmi);
 
     [DllImport("user32.dll")]
     public static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -174,6 +193,22 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr handle);
+
+    /// <summary>
+    /// Returns true if <paramref name="candidate"/> is currently higher in Z-order than <paramref name="reference"/>.
+    /// </summary>
+    public static bool IsWindowAbove(IntPtr candidate, IntPtr reference)
+    {
+        if (candidate == IntPtr.Zero || reference == IntPtr.Zero) return true;
+        IntPtr current = candidate;
+        for (int i = 0; i < 64; i++)
+        {
+            current = GetWindow(current, GW_HWNDPREV);
+            if (current == IntPtr.Zero) return true;
+            if (current == reference) return false;
+        }
+        return true;
+    }
 
     public static void ApplyRoundedCorners(IntPtr hwnd)
     {
