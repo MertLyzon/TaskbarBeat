@@ -656,7 +656,11 @@ public partial class WidgetWindow : Window
                                  && _lastPlayingUtc != DateTime.MinValue
                                  && (DateTime.UtcNow - _lastPlayingUtc).TotalSeconds < settings.AutoHideDelaySeconds;
 
-        bool mediaAllowsShow = _settingsPreviewActive || _isHovered || _flyoutWindow.IsVisible || settings.IdleMode switch
+        bool cursorOverSlot = _currentMedia.HasSession
+                              && _currentMedia.HasTitle
+                              && TaskbarTracker.IsCursorOverPlacement(placement);
+
+        bool mediaAllowsShow = _settingsPreviewActive || _isHovered || cursorOverSlot || _flyoutWindow.IsVisible || settings.IdleMode switch
         {
             IdleBehavior.AutoHide => (_currentMedia.HasSession && _currentMedia.IsPlaying) || withinGraceWindow,
             IdleBehavior.ShowPaused => _currentMedia.HasSession && _currentMedia.HasTitle,
@@ -680,7 +684,6 @@ public partial class WidgetWindow : Window
             if (!_shouldBeVisible)
             {
                 _shouldBeVisible = true;
-                _taskbarTracker.SetIdlePollingMode(false);
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
                 SyncProgressTimer();
                 SyncVisualizerTimer();
@@ -690,13 +693,15 @@ public partial class WidgetWindow : Window
         {
             HideWidget();
         }
+
+        _taskbarTracker.UpdateWindowPollingState(_hwnd, _shouldBeVisible || (_currentMedia.HasSession && _currentMedia.HasTitle));
     }
 
     private void HideWidget()
     {
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
-        _taskbarTracker.SetIdlePollingMode(true);
+        _taskbarTracker.UpdateWindowPollingState(_hwnd, _currentMedia.HasSession && _currentMedia.HasTitle);
         SyncProgressTimer();
         SyncVisualizerTimer();
         _flyoutWindow.HideFlyout();

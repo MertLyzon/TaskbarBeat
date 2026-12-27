@@ -112,9 +112,13 @@ public sealed class MediaService : IDisposable
             var info = await ReadSessionInfoAsync(_activeSession, sessionList);
             Publish(info);
         }
-        catch
+        catch (Exception ex)
         {
-            Publish(MediaSessionInfo.Empty);
+            LoggerService.Warn($"SMTC refresh transient error: {ex.Message}");
+            if (_activeSession is null)
+            {
+                Publish(MediaSessionInfo.Empty);
+            }
         }
         finally
         {

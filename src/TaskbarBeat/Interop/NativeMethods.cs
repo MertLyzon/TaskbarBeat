@@ -18,10 +18,12 @@ internal static class NativeMethods
     public const uint SWP_NOMOVE = 0x0002;
     public const uint SWP_NOACTIVATE = 0x0010;
     public const uint SWP_SHOWWINDOW = 0x0040;
+    public const uint SWP_NOOWNERZORDER = 0x0200;
 
     public const uint GW_HWNDPREV = 3;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+    public const uint EVENT_SYSTEM_SWITCHEND = 0x0015;
     public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
@@ -80,6 +82,13 @@ internal static class NativeMethods
         QUNS_ACCEPTS_NOTIFICATIONS = 5,
         QUNS_QUIET_TIME = 6,
         QUNS_APP = 7
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINT
+    {
+        public int X;
+        public int Y;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -156,6 +165,10 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -276,11 +289,19 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr handle);
 
+    public static bool HasTopmostStyle(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        return (GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    }
+
     public static bool IsWindowAbove(IntPtr candidate, IntPtr reference)
     {
         if (candidate == IntPtr.Zero || reference == IntPtr.Zero) return true;
+        if (!HasTopmostStyle(candidate)) return false;
+
         IntPtr current = candidate;
-        for (int i = 0; i < 64; i++)
+        for (int i = 0; i < 512; i++)
         {
             current = GetWindow(current, GW_HWNDPREV);
             if (current == IntPtr.Zero) return true;

@@ -164,6 +164,34 @@ public partial class FlyoutWindow : Window
         UpdateLyricsView();
     }
 
+    internal Border SourceBadgeElement => SourceBadge;
+    internal Border SourceSegmentElement => SourceSegmentBorder;
+
+    internal void ApplyMediaForTest(MediaSessionInfo info)
+    {
+        _currentMedia = info;
+        UpdateMediaUi();
+    }
+
+    internal static string ShortenSourceLabel(string name, int sourceCount)
+    {
+        string trimmed = (name ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(trimmed)) return "Media";
+
+        string mapped = trimmed switch
+        {
+            var s when s.Equals("Microsoft Edge", StringComparison.OrdinalIgnoreCase) => "Edge",
+            var s when s.Equals("Apple Music", StringComparison.OrdinalIgnoreCase) => "Apple",
+            var s when s.Equals("Windows Media Player", StringComparison.OrdinalIgnoreCase) => "Media",
+            var s when s.Equals("Media Player", StringComparison.OrdinalIgnoreCase) => "Media",
+            var s when s.Equals("Google Chrome", StringComparison.OrdinalIgnoreCase) => "Chrome",
+            _ => trimmed
+        };
+
+        int maxLen = sourceCount >= 3 ? 8 : 11;
+        return mapped.Length > maxLen ? mapped[..(maxLen - 1)] + "…" : mapped;
+    }
+
     public void SyncFloatingState(
         AppSettings settings,
         Rect widgetAnchorDipRect,
@@ -322,9 +350,10 @@ public partial class FlyoutWindow : Window
         AmbientTint.Background = radial;
 
         SourceBadge.Background = palette.BadgeBackgroundBrush;
+        SourceSegmentBorder.Background = palette.BadgeBackgroundBrush;
+        SourceSegmentBorder.BorderBrush = palette.BorderBrush;
         SourceDot.Fill = palette.AccentBrush;
         SourceText.Foreground = palette.PrimaryTextBrush;
-        SourceLaunchGlyph.Foreground = palette.SecondaryTextBrush;
         SwitchCountText.Foreground = palette.SecondaryTextBrush;
 
         FlyoutTitleText.Foreground = palette.PrimaryTextBrush;
@@ -410,7 +439,7 @@ public partial class FlyoutWindow : Window
     {
         bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
         DragHandle.Visibility = _isFloatingMode ? Visibility.Visible : Visibility.Collapsed;
-        FloatToggleGlyph.Text = _isFloatingMode ? "\uE944" : "\uE8A7";
+        FloatToggleGlyph.Text = _isFloatingMode ? "\uE77A" : "\uE718";
         FloatToggleBtn.ToolTip = _isFloatingMode
             ? (tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar")
             : (tr ? "Yüzer pencereye ayır (sürüklenebilir)" : "Detach as floating window");
@@ -504,10 +533,10 @@ public partial class FlyoutWindow : Window
         if (!_currentMedia.HasSession)
         {
             SourceText.Text = "TaskbarBeat";
+            SourceBadge.Visibility = Visibility.Visible;
             SourceBadge.ToolTip = null;
-            SourceLaunchGlyph.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
-            SourcePillsPanel.Visibility = Visibility.Collapsed;
+            SourceSegmentBorder.Visibility = Visibility.Collapsed;
             CoverBorder.ToolTip = null;
             CopyTrackBtn.IsEnabled = false;
             FlyoutTitleText.Text = tr ? "Çalan medya yok" : "No media playing";
@@ -531,24 +560,26 @@ public partial class FlyoutWindow : Window
             ? $"{_currentMedia.SourceDisplayName} uygulamasını öne getir"
             : $"Focus {_currentMedia.SourceDisplayName}";
         CoverBorder.ToolTip = SourceBadge.ToolTip;
-        SourceLaunchGlyph.Visibility = Visibility.Visible;
         CopyTrackBtn.IsEnabled = _currentMedia.HasTitle;
 
         if (_currentMedia.SessionCount is 2 or 3)
         {
+            SourceBadge.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
-            SourcePillsPanel.Visibility = Visibility.Visible;
+            SourceSegmentBorder.Visibility = Visibility.Visible;
             RebuildSourcePills();
         }
         else if (_currentMedia.SessionCount >= 4)
         {
-            SourcePillsPanel.Visibility = Visibility.Collapsed;
+            SourceBadge.Visibility = Visibility.Visible;
+            SourceSegmentBorder.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Visible;
             SwitchCountText.Text = $"{_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount}";
         }
         else
         {
-            SourcePillsPanel.Visibility = Visibility.Collapsed;
+            SourceBadge.Visibility = Visibility.Visible;
+            SourceSegmentBorder.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
         }
 
@@ -648,13 +679,16 @@ public partial class FlyoutWindow : Window
             return;
         }
 
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        int count = _currentMedia.AvailableSources.Count;
         SourcePillsPanel.Children.Clear();
-        for (int i = 0; i < _currentMedia.AvailableSources.Count; i++)
+
+        for (int i = 0; i < count; i++)
         {
             int idx = i;
             bool isActive = i == _currentMedia.ActiveSessionIndex;
-            string name = _currentMedia.AvailableSources[i];
-            if (name.Length > 14) name = name[..13] + "…";
+            string fullName = _currentMedia.AvailableSources[i];
+            string label = ShortenSourceLabel(fullName, count);
 
             var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             if (isActive)
@@ -664,14 +698,14 @@ public partial class FlyoutWindow : Window
                     Width = 5,
                     Height = 5,
                     Fill = _palette.AccentBrush,
-                    Margin = new Thickness(0, 0, 5, 0),
+                    Margin = new Thickness(0, 0, 4, 0),
                     VerticalAlignment = VerticalAlignment.Center
                 });
             }
 
             content.Children.Add(new TextBlock
             {
-                Text = name,
+                Text = label,
                 FontSize = 10.5,
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = isActive ? _palette.PrimaryTextBrush : _palette.SecondaryTextBrush,
@@ -683,14 +717,24 @@ public partial class FlyoutWindow : Window
                 Content = content,
                 Cursor = Cursors.Hand,
                 Focusable = false,
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 5, 0),
-                Background = isActive ? _palette.BadgeBackgroundBrush : Brushes.Transparent,
-                BorderBrush = isActive ? _palette.AccentBrush : _palette.BorderBrush,
-                BorderThickness = new Thickness(1)
+                Padding = new Thickness(7, 2.5, 7, 2.5),
+                Margin = new Thickness(0),
+                Background = isActive ? _palette.ControlHoverBrush : Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                ToolTip = isActive
+                    ? (tr ? $"{fullName} uygulamasını öne getir" : $"Focus {fullName}")
+                    : (tr ? $"{fullName} kaynağına geç" : $"Switch to {fullName}")
             };
             pill.Template = CreatePillButtonTemplate();
-            pill.Click += async (_, _) => await _mediaService.SelectSessionByIndexAsync(idx);
+            if (isActive)
+            {
+                pill.Click += (_, _) => OpenApp_Click(pill, new RoutedEventArgs());
+            }
+            else
+            {
+                pill.Click += async (_, _) => await _mediaService.SelectSessionByIndexAsync(idx);
+            }
             SourcePillsPanel.Children.Add(pill);
         }
     }
@@ -701,7 +745,7 @@ public partial class FlyoutWindow : Window
         borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Button.Background)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
         borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(Button.BorderBrush)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
         borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding(nameof(Button.BorderThickness)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
-        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
         borderFactory.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding(nameof(Button.Padding)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
 
         var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -892,7 +936,7 @@ public partial class FlyoutWindow : Window
         while (source is not null)
         {
             if (source is ButtonBase or Slider or Thumb) return true;
-            if (source is FrameworkElement fe && fe.Name is "SourceBadge" or "CoverBorder" or "SourcePillsPanel") return true;
+            if (source is FrameworkElement fe && fe.Name is "SourceBadge" or "SourceSegmentBorder" or "CoverBorder" or "SourcePillsPanel") return true;
             source = VisualTreeHelper.GetParent(source);
         }
 

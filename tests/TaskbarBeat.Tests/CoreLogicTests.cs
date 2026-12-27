@@ -1151,4 +1151,126 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void FlyoutWindow_ShortenSourceLabel_AbbreviatesCleanly()
+    {
+        Assert.Equal("Edge", FlyoutWindow.ShortenSourceLabel("Microsoft Edge", 2));
+        Assert.Equal("Apple", FlyoutWindow.ShortenSourceLabel("Apple Music", 2));
+        Assert.Equal("Media", FlyoutWindow.ShortenSourceLabel("Windows Media Player", 3));
+        Assert.Equal("Spotify", FlyoutWindow.ShortenSourceLabel("Spotify", 2));
+        Assert.Equal("Spotify", FlyoutWindow.ShortenSourceLabel("Spotify", 3));
+
+        string trunc2 = FlyoutWindow.ShortenSourceLabel("SuperLongPlayerName", 2);
+        Assert.True(trunc2.Length <= 11 && trunc2.EndsWith('…'));
+
+        string trunc3 = FlyoutWindow.ShortenSourceLabel("SuperLongPlayerName", 3);
+        Assert.True(trunc3.Length <= 8 && trunc3.EndsWith('…'));
+    }
+
+    [Fact]
+    public void TaskbarTracker_MultiMonitorPollingState_StaysFastWhileAnyWindowActive()
+    {
+        using var tracker = new TaskbarTracker();
+        var hwnd1 = new IntPtr(0x1001);
+        var hwnd2 = new IntPtr(0x1002);
+
+        tracker.UpdateWindowPollingState(hwnd1, needsFastPoll: true);
+        tracker.UpdateWindowPollingState(hwnd2, needsFastPoll: true);
+        Assert.Equal(TimeSpan.FromMilliseconds(400), tracker.CurrentWatchdogIntervalForTest);
+
+        // One monitor hides -> still fast while the other monitor is active
+        tracker.UpdateWindowPollingState(hwnd1, needsFastPoll: false);
+        Assert.Equal(TimeSpan.FromMilliseconds(400), tracker.CurrentWatchdogIntervalForTest);
+
+        // Both monitors idle -> drops to 2000ms
+        tracker.UpdateWindowPollingState(hwnd2, needsFastPoll: false);
+        Assert.Equal(TimeSpan.FromMilliseconds(2000), tracker.CurrentWatchdogIntervalForTest);
+    }
+
+    [Fact]
+    public void FlyoutWindow_UnifiedSourceHeader_HidesBadgeWhenSegmentedPillsActive()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_UnifiedHeader_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    Left = -20000,
+                    Top = -20000
+                };
+                flyout.ApplyPalette(palette);
+
+                // 1 source -> SourceBadge visible, segmented control hidden
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Spotify",
+                    Title = "Track 1",
+                    AvailableSources = ["Spotify"],
+                    ActiveSessionIndex = 0
+                });
+                Assert.Equal(Visibility.Visible, flyout.SourceBadgeElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, flyout.SourceSegmentElement.Visibility);
+
+                // 2 sources -> SourceBadge hidden, inline segmented control visible
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Spotify",
+                    Title = "Track 1",
+                    AvailableSources = ["Spotify", "Chrome"],
+                    ActiveSessionIndex = 0
+                });
+                Assert.Equal(Visibility.Collapsed, flyout.SourceBadgeElement.Visibility);
+                Assert.Equal(Visibility.Visible, flyout.SourceSegmentElement.Visibility);
+
+                // 3 sources -> SourceBadge hidden, inline segmented control visible
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Chrome",
+                    Title = "Video",
+                    AvailableSources = ["Spotify", "Chrome", "Microsoft Edge"],
+                    ActiveSessionIndex = 1
+                });
+                Assert.Equal(Visibility.Collapsed, flyout.SourceBadgeElement.Visibility);
+                Assert.Equal(Visibility.Visible, flyout.SourceSegmentElement.Visibility);
+
+                // 4 sources -> falls back to SourceBadge + < 1/4 > switcher
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "VLC",
+                    Title = "Movie",
+                    AvailableSources = ["Spotify", "Chrome", "Microsoft Edge", "VLC"],
+                    ActiveSessionIndex = 3
+                });
+                Assert.Equal(Visibility.Visible, flyout.SourceBadgeElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, flyout.SourceSegmentElement.Visibility);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
