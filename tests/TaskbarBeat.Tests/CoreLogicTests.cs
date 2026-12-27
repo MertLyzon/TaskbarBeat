@@ -626,6 +626,195 @@ public sealed class CoreLogicTests
     }
 
     [Fact]
+    public void WidgetWindow_SeamlessMode_HasFullClickableHitTestSurface()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_HitTest_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.WidgetStyle = TaskbarWidgetStyle.Seamless;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                    s.ControlMode = ControlDisplayMode.OnHover;
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.UpdateLayout();
+
+                // Background alpha must be >= 1 so WS_EX_LAYERED does not pass mouse events through to Shell_TrayWnd
+                var bg = Assert.IsType<SolidColorBrush>(widget.RootBorderElement.Background);
+                Assert.True(bg.Color.A >= 1, $"Expected non-zero alpha for Seamless hit-testing, got {bg.Color.A}");
+
+                // Hit-test multiple coordinates across the widget (left edge, center, empty right area, bottom)
+                double w = widget.ActualWidth > 0 ? widget.ActualWidth : 248;
+                double h = widget.ActualHeight > 0 ? widget.ActualHeight : 38;
+                var probes = new[]
+                {
+                    new Point(4, h / 2),
+                    new Point(w * 0.25, h / 2),
+                    new Point(w * 0.50, h / 2),
+                    new Point(w * 0.75, h / 2),
+                    new Point(w - 4, h / 2),
+                    new Point(w / 2, 4),
+                    new Point(w / 2, h - 4)
+                };
+
+                foreach (var pt in probes)
+                {
+                    var hit = VisualTreeHelper.HitTest(widget.RootBorderElement, pt);
+                    Assert.NotNull(hit?.VisualHit);
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_OnHoverMode_ShowsAndHidesControlsReliably()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_HoverTest_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.WidgetStyle = TaskbarWidgetStyle.Seamless;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                    s.ControlMode = ControlDisplayMode.OnHover;
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.UpdateLayout();
+
+                // Hover ON with active media -> controls must be visible and hit-testable
+                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                Assert.True(widget.HoverOverlayElement.IsHitTestVisible);
+                Assert.Equal(1.0, widget.HoverOverlayElement.Opacity, precision: 2);
+
+                // Even after RefreshNow(), hover controls must STAY visible while hovered (no clock lock!)
+                widget.RefreshNow();
+                Assert.True(widget.HoverOverlayElement.IsHitTestVisible);
+                Assert.Equal(1.0, widget.HoverOverlayElement.Opacity, precision: 2);
+
+                // Hover OFF -> controls must hide and stop intercepting clicks
+                widget.SetHoverStateForTest(hovered: false, hasActiveMedia: true);
+                Assert.False(widget.HoverOverlayElement.IsHitTestVisible);
+                Assert.Equal(0.0, widget.HoverOverlayElement.Opacity, precision: 2);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_AllStylesAndLayouts_RenderAndHitTestCleanly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_StyleMatrix_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+
+                foreach (var style in Enum.GetValues<TaskbarWidgetStyle>())
+                {
+                    foreach (var layout in Enum.GetValues<WidgetLayoutStyle>())
+                    {
+                        settings.Update(s =>
+                        {
+                            s.WidgetStyle = style;
+                            s.WidgetLayout = layout;
+                        });
+                        widget.SetHoverStateForTest(hovered: false, hasActiveMedia: true);
+                        widget.UpdateLayout();
+
+                        var bg = Assert.IsType<SolidColorBrush>(widget.RootBorderElement.Background);
+                        Assert.True(bg.Color.A >= 1, $"Zero-alpha background found for {style}/{layout}");
+                    }
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
     public void TaskbarTracker_EnumeratesAtLeastOneTaskbar()
     {
         var taskbars = TaskbarTracker.EnumerateTaskbars();

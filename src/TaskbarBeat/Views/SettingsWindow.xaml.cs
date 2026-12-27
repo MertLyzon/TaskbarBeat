@@ -345,7 +345,7 @@ public partial class SettingsWindow : Window
             ? "TaskbarBeat v2.2 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel (şeffaf) görev çubuğu uyumu, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
             : "TaskbarBeat v2.2 is 100% free and open-source (MIT). Includes native seamless taskbar blending, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.2.0" : "Current version: v2.2.0";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.2.1" : "Current version: v2.2.1";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";

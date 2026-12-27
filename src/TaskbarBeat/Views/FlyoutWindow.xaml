@@ -55,12 +55,12 @@
 
         <Style x:Key="SeekSliderStyle" TargetType="Slider">
             <Setter Property="IsMoveToPointEnabled" Value="True" />
-            <Setter Property="Height" Value="18" />
+            <Setter Property="Height" Value="22" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Grid VerticalAlignment="Center">
+                        <Grid Background="Transparent" Height="22" VerticalAlignment="Center">
                             <Border Height="4"
                                     CornerRadius="2"
                                     Background="{TemplateBinding Background}"

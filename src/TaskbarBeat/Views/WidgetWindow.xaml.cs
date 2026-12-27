@@ -14,6 +14,8 @@ namespace TaskbarBeat.Views;
 
 public partial class WidgetWindow : Window
 {
+    private static readonly SolidColorBrush SeamlessHitTestBrush = CreateFrozenBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
+
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
     private readonly ThemeService _themeService;
@@ -109,6 +111,41 @@ public partial class WidgetWindow : Window
     }
 
     public TaskbarPlacement LastOwnPlacement => _lastOwnPlacement;
+    internal Border RootBorderElement => RootBorder;
+    internal Border HoverOverlayElement => HoverControlsOverlay;
+
+    internal void SetHoverStateForTest(bool hovered, bool hasActiveMedia)
+    {
+        if (hasActiveMedia && !_currentMedia.HasSession)
+        {
+            _currentMedia = MediaSessionInfo.Empty with { HasSession = true, Title = "Test Track", Artist = "Test Artist", IsPlaying = true };
+        }
+        _isHovered = hovered;
+        ApplyPaletteAndControls();
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void SetHoverControlsVisible(bool visible, bool animate)
+    {
+        HoverControlsOverlay.IsHitTestVisible = visible;
+        double target = visible ? 1.0 : 0.0;
+
+        if (!animate)
+        {
+            HoverControlsOverlay.BeginAnimation(OpacityProperty, null);
+            HoverControlsOverlay.Opacity = target;
+            return;
+        }
+
+        var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(visible ? 140 : 160));
+        HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+    }
 
     public void SetManuallyHidden(bool hidden)
     {
@@ -423,17 +460,21 @@ public partial class WidgetWindow : Window
                           && _currentMedia.HasSession;
         AlwaysControlsPanel.Visibility = showAlways ? Visibility.Visible : Visibility.Collapsed;
 
-        if (settings.ControlMode != ControlDisplayMode.OnHover
-            || settings.WidgetLayout == WidgetLayoutStyle.ArtOnly
-            || !_currentMedia.HasSession)
+        bool canShowHover = settings.ControlMode == ControlDisplayMode.OnHover
+                            && settings.WidgetLayout != WidgetLayoutStyle.ArtOnly
+                            && (_currentMedia.HasSession || _settingsPreviewActive);
+
+        if (!canShowHover)
         {
-            HoverControlsOverlay.Opacity = 0;
-            HoverControlsOverlay.IsHitTestVisible = false;
+            SetHoverControlsVisible(visible: false, animate: false);
         }
         else if (_isHovered)
         {
-            HoverControlsOverlay.Opacity = 1;
-            HoverControlsOverlay.IsHitTestVisible = true;
+            SetHoverControlsVisible(visible: true, animate: false);
+        }
+        else
+        {
+            SetHoverControlsVisible(visible: false, animate: false);
         }
     }
 
@@ -451,7 +492,8 @@ public partial class WidgetWindow : Window
                 }
                 else
                 {
-                    RootBorder.Background = Brushes.Transparent;
+                    // Alpha=1 keeps the entire widget clickable & hoverable on layered WS_EX_LAYERED windows
+                    RootBorder.Background = SeamlessHitTestBrush;
                     RootBorder.BorderBrush = Brushes.Transparent;
                 }
                 break;
@@ -693,11 +735,9 @@ public partial class WidgetWindow : Window
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover
             && _settingsService.Current.WidgetLayout != WidgetLayoutStyle.ArtOnly
-            && _currentMedia.HasSession)
+            && (_currentMedia.HasSession || _settingsPreviewActive))
         {
-            HoverControlsOverlay.IsHitTestVisible = true;
-            var anim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140));
-            HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+            SetHoverControlsVisible(visible: true, animate: true);
         }
     }
 
@@ -708,9 +748,7 @@ public partial class WidgetWindow : Window
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover)
         {
-            HoverControlsOverlay.IsHitTestVisible = false;
-            var anim = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160));
-            HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+            SetHoverControlsVisible(visible: false, animate: true);
         }
     }
 
