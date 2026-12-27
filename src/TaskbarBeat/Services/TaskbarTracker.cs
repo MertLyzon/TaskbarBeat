@@ -120,6 +120,15 @@ public sealed class TaskbarTracker : IDisposable
 
     public void InvalidateCache() => _cacheDirty = true;
 
+    public void SetIdlePollingMode(bool isIdle)
+    {
+        var desired = isIdle ? TimeSpan.FromMilliseconds(2000) : TimeSpan.FromMilliseconds(500);
+        if (_watchdogTimer.Interval != desired)
+        {
+            _watchdogTimer.Interval = desired;
+        }
+    }
+
     public static IReadOnlyList<MonitorTaskbarInfo> EnumerateTaskbars()
     {
         var results = new List<MonitorTaskbarInfo>();

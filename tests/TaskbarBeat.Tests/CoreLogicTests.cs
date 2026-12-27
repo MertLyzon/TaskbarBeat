@@ -640,6 +640,7 @@ public sealed class CoreLogicTests
                 using var tracker = new TaskbarTracker();
                 using var viz = new AudioVisualizerService();
                 using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
                 var settings = new SettingsService(filePath);
                 settings.Update(s =>
                 {
@@ -648,8 +649,8 @@ public sealed class CoreLogicTests
                     s.ControlMode = ControlDisplayMode.OnHover;
                 });
 
-                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
-                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
                 {
                     ShowActivated = false,
                     Left = -20000,
@@ -711,6 +712,7 @@ public sealed class CoreLogicTests
                 using var tracker = new TaskbarTracker();
                 using var viz = new AudioVisualizerService();
                 using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
                 var settings = new SettingsService(filePath);
                 settings.Update(s =>
                 {
@@ -719,8 +721,8 @@ public sealed class CoreLogicTests
                     s.ControlMode = ControlDisplayMode.OnHover;
                 });
 
-                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
-                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
                 {
                     ShowActivated = false,
                     Left = -20000,
@@ -773,9 +775,10 @@ public sealed class CoreLogicTests
                 using var tracker = new TaskbarTracker();
                 using var viz = new AudioVisualizerService();
                 using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
                 var settings = new SettingsService(filePath);
-                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { });
-                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, () => { }, () => { }, () => { })
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
                 {
                     ShowActivated = false,
                     Left = -20000,
@@ -1003,11 +1006,12 @@ public sealed class CoreLogicTests
                 using var media = new MediaService();
                 using var viz = new AudioVisualizerService();
                 using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
                 var settings = new SettingsService(filePath);
                 var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
                 var offscreenWork = new Rect(-20000, -20000, 1920, 1040);
 
-                var flyout = new FlyoutWindow(media, settings, viz, vol, () => { }, () => { })
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
                 {
                     ShowActivated = false,
                     Opacity = 0,
@@ -1031,6 +1035,113 @@ public sealed class CoreLogicTests
                 lockKeys.UpdateLayout();
                 lockKeys.Close();
             });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SleepTimerService_CountsDownFormatsAndExpiresOnce()
+    {
+        using var timer = new SleepTimerService(enableDispatcherTimer: false);
+        int expiredCount = 0;
+        timer.Expired += (_, _) => expiredCount++;
+
+        var t0 = new DateTimeOffset(2026, 12, 27, 17, 0, 0, TimeSpan.Zero);
+        timer.Start(TimeSpan.FromMinutes(15), t0);
+
+        Assert.True(timer.IsActive);
+        Assert.Equal("15:00", timer.FormattedRemaining);
+
+        bool expiredMid = timer.Tick(t0 + TimeSpan.FromSeconds(8));
+        Assert.False(expiredMid);
+        Assert.True(timer.IsActive);
+        Assert.Equal("14:52", timer.FormattedRemaining);
+        Assert.Equal(0, expiredCount);
+
+        bool expiredNow = timer.Tick(t0 + TimeSpan.FromMinutes(15));
+        Assert.True(expiredNow);
+        Assert.False(timer.IsActive);
+        Assert.Equal("00:00", timer.FormattedRemaining);
+        Assert.Equal(1, expiredCount);
+
+        // Subsequent ticks must not expire a second time
+        bool expiredAgain = timer.Tick(t0 + TimeSpan.FromMinutes(16));
+        Assert.False(expiredAgain);
+        Assert.Equal(1, expiredCount);
+    }
+
+    [Fact]
+    public void SleepTimerService_CancelPreventsExpiration()
+    {
+        using var timer = new SleepTimerService(enableDispatcherTimer: false);
+        int expiredCount = 0;
+        timer.Expired += (_, _) => expiredCount++;
+
+        var t0 = new DateTimeOffset(2026, 12, 27, 17, 0, 0, TimeSpan.Zero);
+        timer.Start(TimeSpan.FromMinutes(30), t0);
+        Assert.True(timer.IsActive);
+
+        timer.Cancel();
+        Assert.False(timer.IsActive);
+        Assert.Equal("00:00", timer.FormattedRemaining);
+
+        bool expired = timer.Tick(t0 + TimeSpan.FromMinutes(45));
+        Assert.False(expired);
+        Assert.Equal(0, expiredCount);
+    }
+
+    [Fact]
+    public void SettingsService_ExportAndImport_RestoresAllSettings()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_Backup_{Guid.NewGuid():N}");
+        string sourcePath = Path.Combine(tempDir, "source.json");
+        string exportPath = Path.Combine(tempDir, "backup", "exported.json");
+        string targetPath = Path.Combine(tempDir, "target.json");
+
+        try
+        {
+            var source = new SettingsService(sourcePath);
+            source.Update(s =>
+            {
+                s.Alignment = TaskbarAlignment.Right;
+                s.WidgetWidth = 312;
+                s.WidgetStyle = TaskbarWidgetStyle.GlassPill;
+                s.WidgetLayout = WidgetLayoutStyle.CompactSingleLine;
+                s.EnableVolumeOsd = true;
+                s.EnableGlobalHotkeys = true;
+                s.AccentMode = AccentColorMode.Fixed;
+                s.CustomAccentHex = "#E74856";
+                s.IgnoredApps = ["Chrome", "Edge"];
+            });
+            source.ExportToFile(exportPath);
+            Assert.True(File.Exists(exportPath));
+
+            var target = new SettingsService(targetPath);
+            int changedEvents = 0;
+            target.SettingsChanged += (_, _) => changedEvents++;
+
+            var imported = target.ImportFromFile(exportPath);
+            Assert.Equal(1, changedEvents);
+            Assert.Equal(TaskbarAlignment.Right, imported.Alignment);
+            Assert.Equal(312, imported.WidgetWidth);
+            Assert.Equal(TaskbarWidgetStyle.GlassPill, imported.WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.CompactSingleLine, imported.WidgetLayout);
+            Assert.True(imported.EnableVolumeOsd);
+            Assert.True(imported.EnableGlobalHotkeys);
+            Assert.Equal(AccentColorMode.Fixed, imported.AccentMode);
+            Assert.Equal("#E74856", imported.CustomAccentHex);
+            Assert.Equal(["Chrome", "Edge"], imported.IgnoredApps);
+
+            // Re-loading from disk confirms persistence
+            var persisted = new SettingsService(targetPath);
+            Assert.Equal(312, persisted.Current.WidgetWidth);
+            Assert.Equal("#E74856", persisted.Current.CustomAccentHex);
         }
         finally
         {

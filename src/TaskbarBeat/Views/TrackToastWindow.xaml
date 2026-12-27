@@ -27,6 +27,9 @@
     </shell:WindowChrome.WindowChrome>
 
     <Border x:Name="CardRoot" Cursor="Hand">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="ToastSlideTransform" X="0" Y="0" />
+        </Border.RenderTransform>
         <Grid>
             <Border x:Name="AccentTint" IsHitTestVisible="False" />
 

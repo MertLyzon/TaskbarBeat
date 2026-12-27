@@ -19,18 +19,22 @@ public partial class FlyoutWindow : Window
     private readonly SettingsService _settingsService;
     private readonly AudioVisualizerService _visualizerService;
     private readonly AudioVolumeService _volumeService;
+    private readonly SleepTimerService _sleepTimerService;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
 
     private readonly DispatcherTimer _timelineTimer;
     private readonly DispatcherTimer _visualizerTimer;
     private readonly DispatcherTimer _autoDismissTimer;
+    private readonly DispatcherTimer _copyFeedbackTimer;
     private readonly Rectangle[] _visualizerBars;
     private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
     private WidgetPalette? _palette;
+    private LinearGradientBrush? _cachedVisualizerBrush;
+    private Color _cachedVisualizerAccent;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isFloatingMode;
     private bool _isHovered;
@@ -45,6 +49,7 @@ public partial class FlyoutWindow : Window
         SettingsService settingsService,
         AudioVisualizerService visualizerService,
         AudioVolumeService volumeService,
+        SleepTimerService sleepTimerService,
         Action openSettings,
         Action toggleFloatingMode)
     {
@@ -54,6 +59,7 @@ public partial class FlyoutWindow : Window
         _settingsService = settingsService;
         _visualizerService = visualizerService;
         _volumeService = volumeService;
+        _sleepTimerService = sleepTimerService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
 
@@ -97,6 +103,16 @@ public partial class FlyoutWindow : Window
             }
         };
 
+        _copyFeedbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+        _copyFeedbackTimer.Tick += (_, _) =>
+        {
+            _copyFeedbackTimer.Stop();
+            CopyTrackGlyph.Text = "\uE8C8";
+            if (_palette is not null) CopyTrackBtn.Foreground = _palette.PrimaryTextBrush;
+        };
+
+        _sleepTimerService.RemainingChanged += OnSleepTimerChanged;
+
         SourceInitialized += (_, _) =>
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -134,9 +150,11 @@ public partial class FlyoutWindow : Window
 
         Closed += (_, _) =>
         {
+            _sleepTimerService.RemainingChanged -= OnSleepTimerChanged;
             _timelineTimer.Stop();
             _visualizerTimer.Stop();
             _autoDismissTimer.Stop();
+            _copyFeedbackTimer.Stop();
         };
     }
 
@@ -203,12 +221,15 @@ public partial class FlyoutWindow : Window
         if (!IsVisible)
         {
             ShowActivated = false;
+            BeginAnimation(OpacityProperty, null);
+            CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             Opacity = 0;
+            CardSlideTransform.Y = 10;
             Show();
             ShowActivated = true;
             ApplyBackdrop(palette);
             PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
-            BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)));
+            AnimateEntrance();
         }
 
         _timelineTimer.Start();
@@ -246,7 +267,10 @@ public partial class FlyoutWindow : Window
         RefreshVolumeFromSystem();
         PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
 
+        BeginAnimation(OpacityProperty, null);
+        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         Opacity = 0;
+        CardSlideTransform.Y = 10;
         Show();
         ApplyBackdrop(palette);
         PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
@@ -255,7 +279,14 @@ public partial class FlyoutWindow : Window
         _timelineTimer.Start();
         SyncVisualizerTimer();
 
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)));
+        AnimateEntrance();
+    }
+
+    private void AnimateEntrance()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
     }
 
     public void HideFlyout()
@@ -315,6 +346,8 @@ public partial class FlyoutWindow : Window
 
         ApplyIconBtnTheme(SwitchPrevBtn, palette);
         ApplyIconBtnTheme(SwitchNextBtn, palette);
+        ApplyIconBtnTheme(SleepTimerBtn, palette);
+        ApplyIconBtnTheme(CopyTrackBtn, palette);
         ApplyIconBtnTheme(LyricsToggleBtn, palette);
         ApplyIconBtnTheme(FloatToggleBtn, palette);
         ApplyIconBtnTheme(SettingsBtn, palette);
@@ -323,6 +356,8 @@ public partial class FlyoutWindow : Window
         ApplyIconBtnTheme(PrevBtn, palette);
         ApplyIconBtnTheme(NextBtn, palette);
         ApplyIconBtnTheme(MuteBtn, palette);
+        UpdateSleepTimerUi();
+        RebuildSourcePills();
         LyricsPanel.Background = palette.BadgeBackgroundBrush;
         LyricPrevText.Foreground = palette.SecondaryTextBrush;
         LyricCurrText.Foreground = palette.AccentBrush;
@@ -438,6 +473,10 @@ public partial class FlyoutWindow : Window
         bool tr = settings.Language == AppLanguage.Turkish;
 
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
+        CopyTrackBtn.ToolTip = tr ? "Şarkı bilgisini kopyala" : "Copy track info";
+        SleepTimerBtn.ToolTip = _sleepTimerService.IsActive
+            ? (tr ? $"Uyku zamanlayıcı: {_sleepTimerService.FormattedRemaining}" : $"Sleep timer: {_sleepTimerService.FormattedRemaining}")
+            : (tr ? "Uyku zamanlayıcı" : "Sleep timer");
         LyricsToggleBtn.ToolTip = tr ? "Canlı şarkı sözleri" : "Synced lyrics";
         LyricsToggleBtn.Visibility = settings.EnableSyncedLyrics ? Visibility.Visible : Visibility.Collapsed;
         PrevBtn.ToolTip = tr ? "Önceki" : "Previous";
@@ -468,6 +507,9 @@ public partial class FlyoutWindow : Window
             SourceBadge.ToolTip = null;
             SourceLaunchGlyph.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
+            SourcePillsPanel.Visibility = Visibility.Collapsed;
+            CoverBorder.ToolTip = null;
+            CopyTrackBtn.IsEnabled = false;
             FlyoutTitleText.Text = tr ? "Çalan medya yok" : "No media playing";
             FlyoutArtistText.Text = tr ? "Spotify, tarayıcı veya VLC başlatın" : "Start Spotify, browser, or VLC";
             FlyoutAlbumText.Visibility = Visibility.Collapsed;
@@ -488,15 +530,25 @@ public partial class FlyoutWindow : Window
         SourceBadge.ToolTip = tr
             ? $"{_currentMedia.SourceDisplayName} uygulamasını öne getir"
             : $"Focus {_currentMedia.SourceDisplayName}";
+        CoverBorder.ToolTip = SourceBadge.ToolTip;
         SourceLaunchGlyph.Visibility = Visibility.Visible;
+        CopyTrackBtn.IsEnabled = _currentMedia.HasTitle;
 
-        if (_currentMedia.SessionCount > 1)
+        if (_currentMedia.SessionCount is 2 or 3)
         {
+            SourceSwitcher.Visibility = Visibility.Collapsed;
+            SourcePillsPanel.Visibility = Visibility.Visible;
+            RebuildSourcePills();
+        }
+        else if (_currentMedia.SessionCount >= 4)
+        {
+            SourcePillsPanel.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Visible;
             SwitchCountText.Text = $"{_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount}";
         }
         else
         {
+            SourcePillsPanel.Visibility = Visibility.Collapsed;
             SourceSwitcher.Visibility = Visibility.Collapsed;
         }
 
@@ -555,16 +607,134 @@ public partial class FlyoutWindow : Window
         double gap = 4;
         double barW = Math.Max(3, (w - gap * (count - 1)) / count);
 
+        var visBrush = GetVisualizerBrush(_palette.AccentColor);
         for (int i = 0; i < count; i++)
         {
             double barH = Math.Max(2.5, _bandLevels[i] * h);
             var bar = _visualizerBars[i];
             bar.Width = barW;
             bar.Height = barH;
-            bar.Fill = _palette.AccentBrush;
-            bar.Opacity = 0.78;
+            bar.Fill = visBrush;
+            bar.Opacity = 0.85;
             Canvas.SetLeft(bar, i * (barW + gap));
             Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH);
+        }
+    }
+
+    private LinearGradientBrush GetVisualizerBrush(Color accent)
+    {
+        if (_cachedVisualizerBrush is not null && _cachedVisualizerAccent == accent)
+        {
+            return _cachedVisualizerBrush;
+        }
+
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xF0, accent.R, accent.G, accent.B), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x45, accent.R, accent.G, accent.B), 1.0));
+        brush.Freeze();
+        _cachedVisualizerAccent = accent;
+        _cachedVisualizerBrush = brush;
+        return brush;
+    }
+
+    private void RebuildSourcePills()
+    {
+        if (_palette is null || _currentMedia.SessionCount is not (2 or 3))
+        {
+            return;
+        }
+
+        SourcePillsPanel.Children.Clear();
+        for (int i = 0; i < _currentMedia.AvailableSources.Count; i++)
+        {
+            int idx = i;
+            bool isActive = i == _currentMedia.ActiveSessionIndex;
+            string name = _currentMedia.AvailableSources[i];
+            if (name.Length > 14) name = name[..13] + "…";
+
+            var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (isActive)
+            {
+                content.Children.Add(new Ellipse
+                {
+                    Width = 5,
+                    Height = 5,
+                    Fill = _palette.AccentBrush,
+                    Margin = new Thickness(0, 0, 5, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            content.Children.Add(new TextBlock
+            {
+                Text = name,
+                FontSize = 10.5,
+                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isActive ? _palette.PrimaryTextBrush : _palette.SecondaryTextBrush,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var pill = new Button
+            {
+                Content = content,
+                Cursor = Cursors.Hand,
+                Focusable = false,
+                Padding = new Thickness(8, 3, 8, 3),
+                Margin = new Thickness(0, 0, 5, 0),
+                Background = isActive ? _palette.BadgeBackgroundBrush : Brushes.Transparent,
+                BorderBrush = isActive ? _palette.AccentBrush : _palette.BorderBrush,
+                BorderThickness = new Thickness(1)
+            };
+            pill.Template = CreatePillButtonTemplate();
+            pill.Click += async (_, _) => await _mediaService.SelectSessionByIndexAsync(idx);
+            SourcePillsPanel.Children.Add(pill);
+        }
+    }
+
+    private static ControlTemplate CreatePillButtonTemplate()
+    {
+        var borderFactory = new FrameworkElementFactory(typeof(Border));
+        borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Button.Background)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+        borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(Button.BorderBrush)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+        borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding(nameof(Button.BorderThickness)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+        borderFactory.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding(nameof(Button.Padding)) { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+
+        var contentFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+        contentFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+        borderFactory.AppendChild(contentFactory);
+
+        return new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
+    }
+
+    private void OnSleepTimerChanged(object? sender, TimeSpan remaining)
+    {
+        Dispatcher.BeginInvoke(UpdateSleepTimerUi);
+    }
+
+    private void UpdateSleepTimerUi()
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        if (_sleepTimerService.IsActive)
+        {
+            SleepTimerText.Text = _sleepTimerService.FormattedRemaining;
+            SleepTimerText.Visibility = Visibility.Visible;
+            if (_palette is not null) SleepTimerBtn.Foreground = _palette.AccentBrush;
+            SleepTimerBtn.ToolTip = tr
+                ? $"Uyku zamanlayıcı: {_sleepTimerService.FormattedRemaining}"
+                : $"Sleep timer: {_sleepTimerService.FormattedRemaining}";
+        }
+        else
+        {
+            SleepTimerText.Visibility = Visibility.Collapsed;
+            SleepTimerText.Text = string.Empty;
+            if (_palette is not null) SleepTimerBtn.Foreground = _palette.PrimaryTextBrush;
+            SleepTimerBtn.ToolTip = tr ? "Uyku zamanlayıcı" : "Sleep timer";
         }
     }
 
@@ -722,7 +892,7 @@ public partial class FlyoutWindow : Window
         while (source is not null)
         {
             if (source is ButtonBase or Slider or Thumb) return true;
-            if (source is FrameworkElement fe && fe.Name == "SourceBadge") return true;
+            if (source is FrameworkElement fe && fe.Name is "SourceBadge" or "CoverBorder" or "SourcePillsPanel") return true;
             source = VisualTreeHelper.GetParent(source);
         }
 
@@ -881,6 +1051,78 @@ public partial class FlyoutWindow : Window
         if (!_currentMedia.HasSession) return;
         _mediaService.FocusActiveApp();
         if (!_isFloatingMode) HideFlyout();
+    }
+
+    private void CoverBorder_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (!_currentMedia.HasSession) return;
+        var anim = new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+    }
+
+    private void CoverBorder_MouseLeave(object sender, MouseEventArgs e)
+    {
+        var anim = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        CoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+    }
+
+    private void CopyTrackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_currentMedia.HasTitle) return;
+        string text = string.IsNullOrWhiteSpace(_currentMedia.Artist)
+            ? _currentMedia.Title
+            : $"{_currentMedia.Title} - {_currentMedia.Artist}";
+        try
+        {
+            Clipboard.SetText(text);
+            CopyTrackGlyph.Text = "\uE73E";
+            if (_palette is not null) CopyTrackBtn.Foreground = _palette.AccentBrush;
+            _copyFeedbackTimer.Stop();
+            _copyFeedbackTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            LoggerService.Warn($"Clipboard copy failed: {ex.Message}");
+        }
+    }
+
+    private void SleepTimerBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SleepTimerBtn.ContextMenu is not null)
+        {
+            SleepTimerBtn.ContextMenu.PlacementTarget = SleepTimerBtn;
+            SleepTimerBtn.ContextMenu.Placement = PlacementMode.Bottom;
+            SleepTimerBtn.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void SleepTimerMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        string min = tr ? "dk" : "min";
+        Sleep15Item.Header = $"15 {min}";
+        Sleep30Item.Header = $"30 {min}";
+        Sleep45Item.Header = $"45 {min}";
+        Sleep60Item.Header = $"60 {min}";
+        SleepCancelItem.Header = tr ? "İptal" : "Cancel";
+        SleepCancelItem.IsEnabled = _sleepTimerService.IsActive;
+    }
+
+    private void SleepPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && int.TryParse(tag, out int minutes))
+        {
+            _sleepTimerService.Start(TimeSpan.FromMinutes(minutes));
+            UpdateSleepTimerUi();
+        }
+    }
+
+    private void SleepCancel_Click(object sender, RoutedEventArgs e)
+    {
+        _sleepTimerService.Cancel();
+        UpdateSleepTimerUi();
     }
 
     private void FloatToggle_Click(object sender, RoutedEventArgs e) => _toggleFloatingMode();

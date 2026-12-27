@@ -5,9 +5,13 @@ namespace TaskbarBeat.Services;
 
 public sealed class AudioVolumeService : IDisposable
 {
+    private const int MaxPidCacheEntries = 128;
+
     private readonly object _sync = new();
+    private readonly Dictionary<uint, string> _pidNameCache = new();
     private MMDeviceEnumerator? _enumerator;
     private MMDevice? _notificationDevice;
+    private bool _notificationsEnabled;
     private bool _disposed;
 
     public event EventHandler<(int VolumePercent, bool IsMuted)>? MasterVolumeChanged;
@@ -17,11 +21,27 @@ public sealed class AudioVolumeService : IDisposable
         try
         {
             _enumerator = new MMDeviceEnumerator();
-            AttachVolumeNotification();
         }
         catch (Exception ex)
         {
             LoggerService.Warn($"AudioVolumeService init skipped: {ex.Message}");
+        }
+    }
+
+    public void SetVolumeNotificationsEnabled(bool enabled)
+    {
+        lock (_sync)
+        {
+            if (_disposed || _notificationsEnabled == enabled) return;
+            _notificationsEnabled = enabled;
+            if (enabled)
+            {
+                AttachVolumeNotification();
+            }
+            else
+            {
+                DetachVolumeNotification();
+            }
         }
     }
 
@@ -185,7 +205,7 @@ public sealed class AudioVolumeService : IDisposable
         }
     }
 
-    private static AudioSessionControl? FindMatchingAudioSession(MMDevice device, string sourceAppId)
+    private AudioSessionControl? FindMatchingAudioSession(MMDevice device, string sourceAppId)
     {
         var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
         if (hints.Length == 0) return null;
@@ -202,14 +222,24 @@ public sealed class AudioVolumeService : IDisposable
         return null;
     }
 
-    private static bool MatchesProcessHints(AudioSessionControl session, string[] hints)
+    private bool MatchesProcessHints(AudioSessionControl session, string[] hints)
     {
         try
         {
             uint pid = session.GetProcessID;
             if (pid == 0) return false;
-            using var proc = Process.GetProcessById((int)pid);
-            string procName = proc.ProcessName;
+
+            if (!_pidNameCache.TryGetValue(pid, out string? procName))
+            {
+                using var proc = Process.GetProcessById((int)pid);
+                procName = proc.ProcessName;
+                if (_pidNameCache.Count >= MaxPidCacheEntries)
+                {
+                    _pidNameCache.Clear();
+                }
+                _pidNameCache[pid] = procName;
+            }
+
             foreach (string hint in hints)
             {
                 if (procName.Contains(hint, StringComparison.OrdinalIgnoreCase))
@@ -226,11 +256,28 @@ public sealed class AudioVolumeService : IDisposable
 
     private void AttachVolumeNotification()
     {
-        if (_enumerator is null) return;
+        if (_enumerator is null || _notificationDevice is not null) return;
         try
         {
             _notificationDevice = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
             _notificationDevice.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
+        }
+        catch
+        {
+            _notificationDevice = null;
+        }
+    }
+
+    private void DetachVolumeNotification()
+    {
+        try
+        {
+            if (_notificationDevice is not null)
+            {
+                _notificationDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
+                _notificationDevice.Dispose();
+                _notificationDevice = null;
+            }
         }
         catch
         {
@@ -251,19 +298,8 @@ public sealed class AudioVolumeService : IDisposable
         _disposed = true;
         lock (_sync)
         {
-            try
-            {
-                if (_notificationDevice is not null)
-                {
-                    _notificationDevice.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
-                    _notificationDevice.Dispose();
-                    _notificationDevice = null;
-                }
-            }
-            catch
-            {
-            }
-
+            DetachVolumeNotification();
+            _pidNameCache.Clear();
             _enumerator?.Dispose();
             _enumerator = null;
         }

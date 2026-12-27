@@ -28,6 +28,7 @@ public partial class WidgetWindow : Window
     private readonly TaskbarTracker _taskbarTracker;
     private readonly AudioVisualizerService _visualizerService;
     private readonly FlyoutWindow _flyoutWindow;
+    private readonly SleepTimerService _sleepTimerService;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
     private readonly Action _exitApp;
@@ -42,6 +43,8 @@ public partial class WidgetWindow : Window
     private TaskbarPlacement _lastOwnPlacement;
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private WidgetPalette _currentPalette;
+    private LinearGradientBrush? _cachedVisualizerBrush;
+    private Color _cachedVisualizerAccent;
     private string? _cachedAccentTrackKey;
     private Color? _cachedAccentColor;
     private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
@@ -67,6 +70,7 @@ public partial class WidgetWindow : Window
         TaskbarTracker taskbarTracker,
         AudioVisualizerService visualizerService,
         FlyoutWindow flyoutWindow,
+        SleepTimerService sleepTimerService,
         Action openSettings,
         Action toggleFloatingMode,
         Action exitApp,
@@ -80,6 +84,7 @@ public partial class WidgetWindow : Window
         _taskbarTracker = taskbarTracker;
         _visualizerService = visualizerService;
         _flyoutWindow = flyoutWindow;
+        _sleepTimerService = sleepTimerService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
         _exitApp = exitApp;
@@ -394,6 +399,7 @@ public partial class WidgetWindow : Window
         double gap = 3;
         double barW = Math.Max(2.5, (usableW - gap * (count - 1)) / count);
 
+        var visBrush = GetVisualizerBrush(_currentPalette.AccentColor);
         for (int i = 0; i < count; i++)
         {
             float level = _bandLevels[i];
@@ -401,7 +407,7 @@ public partial class WidgetWindow : Window
             var bar = _visualizerBars[i];
             bar.Width = barW;
             bar.Height = barH;
-            bar.Fill = _currentPalette.AccentBrush;
+            bar.Fill = visBrush;
 
             Canvas.SetLeft(bar, startX + i * (barW + gap));
             if (mode == VisualizerStyle.Mirror)
@@ -413,6 +419,26 @@ public partial class WidgetWindow : Window
                 Canvas.SetTop(bar, h - barH - 2);
             }
         }
+    }
+
+    private LinearGradientBrush GetVisualizerBrush(Color accent)
+    {
+        if (_cachedVisualizerBrush is not null && _cachedVisualizerAccent == accent)
+        {
+            return _cachedVisualizerBrush;
+        }
+
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xF0, accent.R, accent.G, accent.B), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x45, accent.R, accent.G, accent.B), 1.0));
+        brush.Freeze();
+        _cachedVisualizerAccent = accent;
+        _cachedVisualizerBrush = brush;
+        return brush;
     }
 
     private void ApplyPaletteAndControls()
@@ -654,6 +680,7 @@ public partial class WidgetWindow : Window
             if (!_shouldBeVisible)
             {
                 _shouldBeVisible = true;
+                _taskbarTracker.SetIdlePollingMode(false);
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
                 SyncProgressTimer();
                 SyncVisualizerTimer();
@@ -669,6 +696,7 @@ public partial class WidgetWindow : Window
     {
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
+        _taskbarTracker.SetIdlePollingMode(true);
         SyncProgressTimer();
         SyncVisualizerTimer();
         _flyoutWindow.HideFlyout();
@@ -870,6 +898,18 @@ public partial class WidgetWindow : Window
             ? $"Kaynak Değiştir ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})"
             : $"Switch Source ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})";
         CtxSwitchSource.Visibility = _currentMedia.SessionCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        CtxCopyTrack.Header = tr ? "Şarkı Bilgisini Kopyala" : "Copy Track Info";
+        CtxCopyTrack.IsEnabled = _currentMedia.HasTitle;
+        string min = tr ? "dk" : "min";
+        CtxSleepTimer.Header = _sleepTimerService.IsActive
+            ? (tr ? $"Uyku Zamanlayıcı ({_sleepTimerService.FormattedRemaining})" : $"Sleep Timer ({_sleepTimerService.FormattedRemaining})")
+            : (tr ? "Uyku Zamanlayıcı" : "Sleep Timer");
+        CtxSleep15.Header = $"15 {min}";
+        CtxSleep30.Header = $"30 {min}";
+        CtxSleep45.Header = $"45 {min}";
+        CtxSleep60.Header = $"60 {min}";
+        CtxSleepCancel.Header = tr ? "İptal" : "Cancel";
+        CtxSleepCancel.IsEnabled = _sleepTimerService.IsActive;
         CtxOpenApp.Header = _currentMedia.HasSession
             ? (tr ? $"{_currentMedia.SourceDisplayName} Uygulamasını Aç" : $"Open {_currentMedia.SourceDisplayName}")
             : (tr ? "Uygulamayı Aç" : "Open App");
@@ -883,6 +923,33 @@ public partial class WidgetWindow : Window
     private async void CtxPrev_Click(object sender, RoutedEventArgs e) => await _mediaService.PreviousAsync();
     private async void CtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
     private async void CtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
+
+    private void CtxCopyTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_currentMedia.HasTitle) return;
+        string text = string.IsNullOrWhiteSpace(_currentMedia.Artist)
+            ? _currentMedia.Title
+            : $"{_currentMedia.Title} - {_currentMedia.Artist}";
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (Exception ex)
+        {
+            LoggerService.Warn($"Clipboard copy failed: {ex.Message}");
+        }
+    }
+
+    private void CtxSleepPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && int.TryParse(tag, out int minutes))
+        {
+            _sleepTimerService.Start(TimeSpan.FromMinutes(minutes));
+        }
+    }
+
+    private void CtxSleepCancel_Click(object sender, RoutedEventArgs e) => _sleepTimerService.Cancel();
+
     private void CtxOpenApp_Click(object sender, RoutedEventArgs e) => _mediaService.FocusActiveApp();
     private void CtxDetach_Click(object sender, RoutedEventArgs e) => _toggleFloatingMode();
     private void CtxSettings_Click(object sender, RoutedEventArgs e) => _openSettings();

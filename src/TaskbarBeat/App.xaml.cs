@@ -20,6 +20,7 @@ public partial class App : Application
     private AudioVisualizerService? _visualizerService;
     private AudioVolumeService? _volumeService;
     private LyricsService? _lyricsService;
+    private SleepTimerService? _sleepTimerService;
     private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
     private FlyoutWindow? _flyoutWindow;
@@ -46,7 +47,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.3.0 starting...");
+        LoggerService.Info("TaskbarBeat v2.4.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -64,7 +65,20 @@ public partial class App : Application
             _taskbarTracker = new TaskbarTracker();
             _visualizerService = new AudioVisualizerService();
             _volumeService = new AudioVolumeService();
+            _volumeService.SetVolumeNotificationsEnabled(_settingsService.Current.EnableVolumeOsd);
             _lyricsService = new LyricsService();
+            _sleepTimerService = new SleepTimerService();
+            _sleepTimerService.Expired += (_, _) =>
+            {
+                Dispatcher.BeginInvoke(async () =>
+                {
+                    if (_mediaService is not null)
+                    {
+                        LoggerService.Info("Sleep timer expired; pausing active media.");
+                        await _mediaService.PauseAsync();
+                    }
+                });
+            };
             _inputHookService = new GlobalInputHookService
             {
                 EnableGlobalHotkeys = _settingsService.Current.EnableGlobalHotkeys
@@ -78,19 +92,9 @@ public partial class App : Application
                 _settingsService,
                 _visualizerService,
                 _volumeService,
+                _sleepTimerService,
                 OpenSettings,
                 ToggleFloatingMode);
-
-            _trackToastWindow = new TrackToastWindow(() =>
-            {
-                if (_mediaService.CurrentMedia.HasSession)
-                {
-                    _mediaService.FocusActiveApp();
-                }
-            });
-
-            _lockKeysWindow = new LockKeysWindow();
-            _volumeOsdWindow = new VolumeOsdWindow();
 
             _volumeService.MasterVolumeChanged += (_, args) =>
             {
@@ -98,7 +102,7 @@ public partial class App : Application
                 {
                     if (_settingsService is null || !_settingsService.Current.EnableVolumeOsd) return;
                     if (_flyoutWindow is { IsVisible: true }) return;
-                    _volumeOsdWindow?.ShowVolume(args.VolumePercent, args.IsMuted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                    GetOrCreateVolumeOsd().ShowVolume(args.VolumePercent, args.IsMuted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 });
             };
 
@@ -117,7 +121,7 @@ public partial class App : Application
             {
                 if (_settingsService is null || !_settingsService.Current.EnableLockKeysOsd) return;
                 var work = GetPrimaryWorkAreaDip();
-                _lockKeysWindow?.ShowLockState(args.Key, args.IsOn, _settingsService.Current, ResolvePalette(_settingsService.Current), work);
+                GetOrCreateLockKeys().ShowLockState(args.Key, args.IsOn, _settingsService.Current, ResolvePalette(_settingsService.Current), work);
             };
 
             _inputHookService.MediaKeyPressed += (_, _) =>
@@ -164,6 +168,7 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(() =>
                 {
                     _inputHookService.EnableGlobalHotkeys = settings.EnableGlobalHotkeys;
+                    _volumeService.SetVolumeNotificationsEnabled(settings.EnableVolumeOsd);
                     _mediaService.SetIgnoredApps(settings.IgnoredApps);
                     _visualizerService.Configure(
                         settings.EnableVisualizer,
@@ -217,7 +222,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.3.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.4.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -276,6 +281,7 @@ public partial class App : Application
             _taskbarTracker!,
             _visualizerService!,
             _flyoutWindow!,
+            _sleepTimerService!,
             OpenSettings,
             ToggleFloatingMode,
             ExitApplication,
@@ -344,7 +350,28 @@ public partial class App : Application
         _lastToastedTrackKey = trackKey;
         if (_flyoutWindow is { IsVisible: true }) return;
 
-        _trackToastWindow?.ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip());
+        GetOrCreateTrackToast().ShowTrack(media, settings, ResolvePalette(settings), GetPrimaryWorkAreaDip());
+    }
+
+    private TrackToastWindow GetOrCreateTrackToast()
+    {
+        return _trackToastWindow ??= new TrackToastWindow(() =>
+        {
+            if (_mediaService is not null && _mediaService.CurrentMedia.HasSession)
+            {
+                _mediaService.FocusActiveApp();
+            }
+        });
+    }
+
+    private LockKeysWindow GetOrCreateLockKeys()
+    {
+        return _lockKeysWindow ??= new LockKeysWindow();
+    }
+
+    private VolumeOsdWindow GetOrCreateVolumeOsd()
+    {
+        return _volumeOsdWindow ??= new VolumeOsdWindow();
     }
 
     private Rect GetPrimaryAnchorDip()
@@ -514,18 +541,18 @@ public partial class App : Application
                 previewToast: () =>
                 {
                     if (_settingsService is null) return;
-                    _trackToastWindow?.ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                    GetOrCreateTrackToast().ShowTrack(_mediaService!.CurrentMedia, _settingsService.Current, ResolvePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 },
                 previewLockKeys: () =>
                 {
                     if (_settingsService is null) return;
-                    _lockKeysWindow?.ShowLockState(LockKeyKind.CapsLock, isOn: true, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                    GetOrCreateLockKeys().ShowLockState(LockKeyKind.CapsLock, isOn: true, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 },
                 previewVolumeOsd: () =>
                 {
                     if (_settingsService is null) return;
                     var (pct, muted, _) = _volumeService!.ReadVolume();
-                    _volumeOsdWindow?.ShowVolume(pct > 0 ? pct : 65, muted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
+                    GetOrCreateVolumeOsd().ShowVolume(pct > 0 ? pct : 65, muted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 });
 
             _settingsWindow.ApplyTheme(palette);
@@ -534,6 +561,7 @@ public partial class App : Application
                 _settingsWindow = null;
                 _settingsPreviewActive = false;
                 foreach (var w in _widgetWindows) w.SetSettingsPreviewActive(false);
+                GC.Collect(1, GCCollectionMode.Optimized);
             };
 
             _settingsPreviewActive = true;
@@ -585,6 +613,7 @@ public partial class App : Application
 
         _lyricsCts?.Cancel();
         _lyricsCts?.Dispose();
+        _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
         _volumeService?.Dispose();
@@ -598,6 +627,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
         _volumeService?.Dispose();

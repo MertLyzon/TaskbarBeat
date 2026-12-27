@@ -72,6 +72,14 @@ public partial class TrackToastWindow : Window
         Left = pos.X;
         Top = pos.Y;
 
+        var (startX, startY) = GetSlideStartOffset(settings.TrackToastPosition);
+        ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
+        ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        BeginAnimation(OpacityProperty, null);
+
+        ToastSlideTransform.X = startX;
+        ToastSlideTransform.Y = startY;
+
         if (!IsVisible)
         {
             Opacity = 0;
@@ -89,15 +97,23 @@ public partial class TrackToastWindow : Window
                 NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
         }
 
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
+        ToastSlideTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
+        ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
 
         _dismissTimer.Stop();
         _dismissTimer.Interval = TimeSpan.FromSeconds(Math.Clamp(settings.TrackToastDurationSeconds, 2, 10));
         _dismissTimer.Start();
     }
+
+    private static (double X, double Y) GetSlideStartOffset(OsdPosition position) => position switch
+    {
+        OsdPosition.TopLeft or OsdPosition.BottomLeft => (-18, 0),
+        OsdPosition.TopRight or OsdPosition.BottomRight => (18, 0),
+        OsdPosition.TopCenter => (0, -14),
+        _ => (0, 14)
+    };
 
     public void ApplyBackdropAndTint(WidgetPalette palette)
     {

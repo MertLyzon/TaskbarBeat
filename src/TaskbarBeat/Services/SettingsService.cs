@@ -71,6 +71,40 @@ public sealed class SettingsService
         Save(new AppSettings());
     }
 
+    public void ExportToFile(string destinationPath)
+    {
+        string? directory = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        string json = JsonSerializer.Serialize(Current, JsonOptions);
+        File.WriteAllText(destinationPath, json);
+    }
+
+    public AppSettings ImportFromFile(string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+        {
+            throw new FileNotFoundException("Settings file not found.", sourcePath);
+        }
+
+        string json = File.ReadAllText(sourcePath);
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("Settings file must contain a JSON object.");
+        }
+
+        var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
+                     ?? throw new InvalidDataException("Settings file could not be deserialized.");
+
+        loaded.Clamp();
+        Save(loaded);
+        return Current.Clone();
+    }
+
     public static bool IsStartWithWindowsEnabled()
     {
         try

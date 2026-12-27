@@ -145,11 +145,30 @@ public sealed class MediaService : IDisposable
         await RefreshSessionsAsync();
     }
 
+    public async Task SelectSessionByIndexAsync(int index)
+    {
+        if (_disposed || _manager is null || index < 0) return;
+
+        var sessionList = _manager.GetSessions().Where(s => !IsIgnored(s)).ToList();
+        if (index >= sessionList.Count) return;
+
+        _pinnedSessionId = SafeGetSourceId(sessionList[index]);
+        _seekGuard.Clear();
+        await RefreshSessionsAsync();
+    }
+
     public async Task TogglePlayPauseAsync()
     {
         var session = _activeSession;
         if (session is null) return;
         try { await session.TryTogglePlayPauseAsync(); } catch { }
+    }
+
+    public async Task PauseAsync()
+    {
+        var session = _activeSession;
+        if (session is null) return;
+        try { await session.TryPauseAsync(); } catch { }
     }
 
     public async Task NextAsync()

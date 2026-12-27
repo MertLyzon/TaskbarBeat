@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using Microsoft.Win32;
 using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
 using TaskbarBeat.Services;
@@ -342,11 +343,17 @@ public partial class SettingsWindow : Window
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v2.2 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel (şeffaf) görev çubuğu uyumu, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
-            : "TaskbarBeat v2.2 is 100% free and open-source (MIT). Includes native seamless taskbar blending, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
+            ? "TaskbarBeat v2.4 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, uyku zamanlayıcısı, tek tıkla kaynak geçişi, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
+            : "TaskbarBeat v2.4 is 100% free and open-source (MIT). Includes native seamless taskbar blending, sleep timer, 1-click source switcher, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.3.0" : "Current version: v2.3.0";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.4.0" : "Current version: v2.4.0";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
+        LblBackupTitle.Text = tr ? "Ayar Yedekleme" : "Settings Backup";
+        ImportExportStatusText.Text = tr
+            ? "Ayarlarınızı JSON dosyası olarak dışa veya içe aktarın."
+            : "Export or import your settings as a JSON file.";
+        ExportSettingsBtn.Content = tr ? "Dışa Aktar" : "Export";
+        ImportSettingsBtn.Content = tr ? "İçe Aktar" : "Import";
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
         SubTaskbar.Text = tr ? "Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." : "Changes appear immediately on your taskbar with live preview.";
@@ -701,6 +708,56 @@ public partial class SettingsWindow : Window
             UpdateStatusText.Text = tr
                 ? $"Güncelsiniz! (v{result.CurrentVersion})"
                 : $"You're up to date! (v{result.CurrentVersion})";
+        }
+    }
+
+    private void ExportSettingsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var dlg = new SaveFileDialog
+        {
+            Title = tr ? "Ayarları Dışa Aktar" : "Export Settings",
+            Filter = "JSON (*.json)|*.json",
+            DefaultExt = ".json",
+            FileName = "taskbarbeat-settings.json"
+        };
+
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            _settingsService.ExportToFile(dlg.FileName);
+            ImportExportStatusText.Text = tr ? "Ayarlar dışa aktarıldı ✓" : "Settings exported ✓";
+        }
+        catch (Exception ex)
+        {
+            LoggerService.Error("Failed to export settings.", ex);
+            ImportExportStatusText.Text = tr ? $"Hata: {ex.Message}" : $"Error: {ex.Message}";
+        }
+    }
+
+    private void ImportSettingsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var dlg = new OpenFileDialog
+        {
+            Title = tr ? "Ayarları İçe Aktar" : "Import Settings",
+            Filter = "JSON (*.json)|*.json",
+            DefaultExt = ".json"
+        };
+
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            var imported = _settingsService.ImportFromFile(dlg.FileName);
+            LoadValues(imported);
+            ImportExportStatusText.Text = tr ? "Ayarlar içe aktarıldı ✓" : "Settings imported ✓";
+        }
+        catch (Exception ex)
+        {
+            LoggerService.Error("Failed to import settings.", ex);
+            ImportExportStatusText.Text = tr ? $"Geçersiz dosya: {ex.Message}" : $"Invalid file: {ex.Message}";
         }
     }
 

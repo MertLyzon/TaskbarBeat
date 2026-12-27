@@ -102,6 +102,9 @@
             BorderThickness="1"
             BorderBrush="{DynamicResource FluentElevationBorder}"
             MouseLeftButtonDown="CardBorder_MouseLeftButtonDown">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="CardSlideTransform" Y="0" />
+        </Border.RenderTransform>
         <Grid>
             <!-- Soft ambient radial tint from album cover -->
             <Border x:Name="AmbientTint" IsHitTestVisible="False" />
@@ -169,29 +172,62 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="SleepTimerBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                MinWidth="26" Height="26"
+                                Padding="4,0"
+                                Margin="0,0,1,0"
+                                Click="SleepTimerBtn_Click">
+                            <Button.ContextMenu>
+                                <ContextMenu x:Name="SleepTimerMenu" Style="{StaticResource FluentContextMenu}" Opened="SleepTimerMenu_Opened">
+                                    <MenuItem x:Name="Sleep15Item" Style="{StaticResource FluentMenuItem}" Header="15 dk" Click="SleepPreset_Click" Tag="15" />
+                                    <MenuItem x:Name="Sleep30Item" Style="{StaticResource FluentMenuItem}" Header="30 dk" Click="SleepPreset_Click" Tag="30" />
+                                    <MenuItem x:Name="Sleep45Item" Style="{StaticResource FluentMenuItem}" Header="45 dk" Click="SleepPreset_Click" Tag="45" />
+                                    <MenuItem x:Name="Sleep60Item" Style="{StaticResource FluentMenuItem}" Header="60 dk" Click="SleepPreset_Click" Tag="60" />
+                                    <Separator Style="{StaticResource FluentMenuSeparator}" />
+                                    <MenuItem x:Name="SleepCancelItem" Style="{StaticResource FluentMenuItem}" Header="İptal" Click="SleepCancel_Click" />
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="SleepTimerGlyph" Text="&#xE823;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" VerticalAlignment="Center" />
+                                <TextBlock x:Name="SleepTimerText" FontSize="9.5" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CopyTrackBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="26" Height="26"
+                                Margin="0,0,1,0"
+                                Click="CopyTrackBtn_Click">
+                            <TextBlock x:Name="CopyTrackGlyph" Text="&#xE8C8;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                        </Button>
                         <Button x:Name="LyricsToggleBtn"
                                 Style="{StaticResource FlyoutIconButton}"
-                                Width="28" Height="28"
-                                Margin="0,0,2,0"
+                                Width="26" Height="26"
+                                Margin="0,0,1,0"
                                 Click="LyricsToggle_Click">
-                            <TextBlock x:Name="LyricsToggleGlyph" Text="&#xE8D2;" FontFamily="{DynamicResource IconFont}" FontSize="12" />
+                            <TextBlock x:Name="LyricsToggleGlyph" Text="&#xE8D2;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
                         </Button>
                         <Button x:Name="FloatToggleBtn"
                                 Style="{StaticResource FlyoutIconButton}"
-                                Width="28" Height="28"
-                                Margin="0,0,2,0"
+                                Width="26" Height="26"
+                                Margin="0,0,1,0"
                                 Click="FloatToggle_Click">
-                            <TextBlock x:Name="FloatToggleGlyph" Text="&#xE8A7;" FontFamily="{DynamicResource IconFont}" FontSize="12" />
+                            <TextBlock x:Name="FloatToggleGlyph" Text="&#xE8A7;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
                         </Button>
                         <Button x:Name="SettingsBtn"
                                 Style="{StaticResource FlyoutIconButton}"
-                                Width="28" Height="28"
+                                Width="26" Height="26"
                                 Click="Settings_Click">
-                            <TextBlock Text="&#xE713;" FontFamily="{DynamicResource IconFont}" FontSize="12.5" />
+                            <TextBlock Text="&#xE713;" FontFamily="{DynamicResource IconFont}" FontSize="12" />
                         </Button>
                     </StackPanel>
                 </Grid>
+
+                <!-- 1-Click Multi-Source Switcher Pills (2-3 open players) -->
+                <WrapPanel x:Name="SourcePillsPanel"
+                           Margin="0,-6,0,10"
+                           Visibility="Collapsed" />
 
                 <!-- Main track info row -->
                 <Grid Margin="0,0,0,10">
@@ -207,7 +243,11 @@
                             BorderThickness="1"
                             BorderBrush="#24FFFFFF"
                             ClipToBounds="True"
-                            Margin="0,0,14,0">
+                            Cursor="Hand"
+                            Margin="0,0,14,0"
+                            MouseEnter="CoverBorder_MouseEnter"
+                            MouseLeave="CoverBorder_MouseLeave"
+                            MouseLeftButtonUp="OpenApp_Click">
                         <Grid>
                             <TextBlock x:Name="CoverFallbackIcon"
                                        Text="&#xE8D6;"
@@ -217,7 +257,12 @@
                                        VerticalAlignment="Center" />
                             <Image x:Name="CoverImage"
                                    Stretch="UniformToFill"
-                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                   RenderTransformOrigin="0.5,0.5"
+                                   RenderOptions.BitmapScalingMode="HighQuality">
+                                <Image.RenderTransform>
+                                    <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
+                                </Image.RenderTransform>
+                            </Image>
                         </Grid>
                     </Border>
 

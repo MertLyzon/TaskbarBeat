@@ -26,6 +26,15 @@
             <MenuItem x:Name="CtxNext" Style="{StaticResource FluentMenuItem}" Header="Sonraki" Click="CtxNext_Click" />
             <Separator Style="{StaticResource FluentMenuSeparator}" />
             <MenuItem x:Name="CtxSwitchSource" Style="{StaticResource FluentMenuItem}" Header="Kaynak Değiştir" Click="CtxSwitchSource_Click" />
+            <MenuItem x:Name="CtxCopyTrack" Style="{StaticResource FluentMenuItem}" Header="Şarkı Bilgisini Kopyala" Click="CtxCopyTrack_Click" />
+            <MenuItem x:Name="CtxSleepTimer" Style="{StaticResource FluentMenuItem}" Header="Uyku Zamanlayıcı">
+                <MenuItem x:Name="CtxSleep15" Style="{StaticResource FluentMenuItem}" Header="15 dk" Click="CtxSleepPreset_Click" Tag="15" />
+                <MenuItem x:Name="CtxSleep30" Style="{StaticResource FluentMenuItem}" Header="30 dk" Click="CtxSleepPreset_Click" Tag="30" />
+                <MenuItem x:Name="CtxSleep45" Style="{StaticResource FluentMenuItem}" Header="45 dk" Click="CtxSleepPreset_Click" Tag="45" />
+                <MenuItem x:Name="CtxSleep60" Style="{StaticResource FluentMenuItem}" Header="60 dk" Click="CtxSleepPreset_Click" Tag="60" />
+                <Separator Style="{StaticResource FluentMenuSeparator}" />
+                <MenuItem x:Name="CtxSleepCancel" Style="{StaticResource FluentMenuItem}" Header="İptal" Click="CtxSleepCancel_Click" />
+            </MenuItem>
             <MenuItem x:Name="CtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
             <MenuItem x:Name="CtxDetach" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="CtxDetach_Click" />
             <Separator Style="{StaticResource FluentMenuSeparator}" />
