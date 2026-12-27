@@ -1273,4 +1273,172 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void FlyoutWindow_ToggleAt_OpensCleanlyWithFullWindowOpacityAndDockedAboveTaskbar()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutOpen_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+
+                var workArea = new Rect(-20000, -21000, 1920, 1040);
+                var anchor = new Rect(-19984, -19956, 248, 40);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false
+                };
+                flyout.ToggleAt(anchor, workArea, palette);
+                flyout.UpdateLayout();
+
+                Assert.True(flyout.IsVisible);
+                Assert.Equal(1.0, flyout.Opacity, precision: 2);
+                Assert.True(flyout.Top + flyout.ActualHeight <= workArea.Bottom + 0.5,
+                    $"Flyout extended below workArea: Top={flyout.Top}, ActualHeight={flyout.ActualHeight}, Bottom={workArea.Bottom}");
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_DynamicHeightChange_ReAnchorsAboveTaskbar()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutReanchor_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+
+                var workArea = new Rect(-20000, -21000, 1920, 1040);
+                var anchor = new Rect(-19984, -19956, 248, 40);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false
+                };
+                flyout.ToggleAt(anchor, workArea, palette);
+                flyout.UpdateLayout();
+
+                // Populate media with valid timeline + album title to expand flyout height
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceDisplayName = "Spotify",
+                    Title = "Long Test Track",
+                    Artist = "Test Artist",
+                    AlbumTitle = "Test Album",
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.FromMinutes(3),
+                    Position = TimeSpan.FromSeconds(45),
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    CanSeek = true,
+                    AvailableSources = ["Spotify", "Chrome"],
+                    ActiveSessionIndex = 0
+                });
+                flyout.UpdateLayout();
+
+                Assert.True(flyout.IsVisible);
+                Assert.True(flyout.Top + flyout.ActualHeight <= anchor.Top + 0.5,
+                    $"Flyout overlapped anchor after height change: Top={flyout.Top}, ActualHeight={flyout.ActualHeight}, AnchorTop={anchor.Top}");
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_HideOnSecondaryMonitor_DoesNotCloseOpenFlyout()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_MultiMonFlyout_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false
+                };
+
+                var widget1 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                var widget2 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -18000,
+                    Top = -20000
+                };
+
+                widget1.Show();
+                widget2.Show();
+
+                var workArea = new Rect(-20000, -21000, 1920, 1040);
+                var anchor = new Rect(-19984, -19956, 248, 40);
+                flyout.ToggleAt(anchor, workArea, palette);
+                Assert.True(flyout.IsVisible);
+
+                // Hiding secondary widget must NOT close the flyout open on primary monitor
+                widget2.HideWidgetForTest();
+                Assert.True(flyout.IsVisible);
+
+                widget1.Close();
+                widget2.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

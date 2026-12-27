@@ -50,7 +50,10 @@ public partial class WidgetWindow : Window
     private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
     private string _lastLyricLine = string.Empty;
     private DateTime _lastPlayingUtc = DateTime.MinValue;
+    private DateTime _lastInteractionUtc = DateTime.MinValue;
+    private string _lastSourceAppId = string.Empty;
     private bool _isHovered;
+    private bool _hoverForcedByCursorWake;
     private bool _isManuallyHidden;
     private bool _settingsPreviewActive;
     private bool _shouldBeVisible;
@@ -127,6 +130,14 @@ public partial class WidgetWindow : Window
     public TaskbarPlacement LastOwnPlacement => _lastOwnPlacement;
     internal Border RootBorderElement => RootBorder;
     internal Border HoverOverlayElement => HoverControlsOverlay;
+
+    internal void ApplyMediaForTest(MediaSessionInfo info)
+    {
+        _currentMedia = info;
+        UpdateMediaUi(info);
+    }
+
+    internal void HideWidgetForTest() => HideWidget();
 
     internal void SetHoverStateForTest(bool hovered, bool hasActiveMedia)
     {
@@ -223,9 +234,21 @@ public partial class WidgetWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             _currentMedia = info;
-            if (info.HasSession && info.IsPlaying)
+            if (info.HasSession)
             {
-                _lastPlayingUtc = DateTime.UtcNow;
+                if (!string.Equals(info.SourceAppId, _lastSourceAppId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastSourceAppId = info.SourceAppId;
+                    _lastInteractionUtc = DateTime.UtcNow;
+                }
+                if (info.IsPlaying)
+                {
+                    _lastPlayingUtc = DateTime.UtcNow;
+                }
+            }
+            else
+            {
+                _lastSourceAppId = string.Empty;
             }
 
             UpdateMediaUi(info);
@@ -651,10 +674,11 @@ public partial class WidgetWindow : Window
             return;
         }
 
+        double graceSeconds = Math.Max(settings.AutoHideDelaySeconds, 5);
         bool withinGraceWindow = _currentMedia.HasSession
                                  && _currentMedia.HasTitle
-                                 && _lastPlayingUtc != DateTime.MinValue
-                                 && (DateTime.UtcNow - _lastPlayingUtc).TotalSeconds < settings.AutoHideDelaySeconds;
+                                 && ((_lastPlayingUtc != DateTime.MinValue && (DateTime.UtcNow - _lastPlayingUtc).TotalSeconds < settings.AutoHideDelaySeconds)
+                                     || (_lastInteractionUtc != DateTime.MinValue && (DateTime.UtcNow - _lastInteractionUtc).TotalSeconds < graceSeconds));
 
         bool cursorOverSlot = _currentMedia.HasSession
                               && _currentMedia.HasTitle
@@ -688,6 +712,31 @@ public partial class WidgetWindow : Window
                 SyncProgressTimer();
                 SyncVisualizerTimer();
             }
+
+            WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+            if (cursorOverSlot && !_isHovered)
+            {
+                _isHovered = true;
+                _hoverForcedByCursorWake = true;
+                _lastInteractionUtc = DateTime.UtcNow;
+                ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: true);
+                if (settings.ControlMode == ControlDisplayMode.OnHover
+                    && activeLayout != WidgetLayoutStyle.ArtOnly
+                    && (_currentMedia.HasSession || _settingsPreviewActive))
+                {
+                    SetHoverControlsVisible(visible: true, animate: true);
+                }
+            }
+            else if (_hoverForcedByCursorWake && !cursorOverSlot && !IsMouseOver)
+            {
+                _hoverForcedByCursorWake = false;
+                _isHovered = false;
+                ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: false);
+                if (settings.ControlMode == ControlDisplayMode.OnHover)
+                {
+                    SetHoverControlsVisible(visible: false, animate: true);
+                }
+            }
         }
         else
         {
@@ -701,10 +750,12 @@ public partial class WidgetWindow : Window
     {
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
+        _hoverForcedByCursorWake = false;
         _taskbarTracker.UpdateWindowPollingState(_hwnd, _currentMedia.HasSession && _currentMedia.HasTitle);
         SyncProgressTimer();
         SyncVisualizerTimer();
-        _flyoutWindow.HideFlyout();
+        // Do NOT close the shared _flyoutWindow here: in multi-monitor mode, a hidden secondary widget
+        // must never dismiss an open flyout anchored on the other display.
         AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
     }
 
@@ -811,6 +862,8 @@ public partial class WidgetWindow : Window
     private void Root_MouseEnter(object sender, MouseEventArgs e)
     {
         _isHovered = true;
+        _hoverForcedByCursorWake = false;
+        _lastInteractionUtc = DateTime.UtcNow;
         ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: true);
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover
@@ -824,6 +877,7 @@ public partial class WidgetWindow : Window
     private void Root_MouseLeave(object sender, MouseEventArgs e)
     {
         _isHovered = false;
+        _hoverForcedByCursorWake = false;
         ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: false);
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover)
@@ -836,6 +890,7 @@ public partial class WidgetWindow : Window
     {
         if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
 
+        _lastInteractionUtc = DateTime.UtcNow;
         var anchor = TaskbarTracker.ToAnchorDipRect(_lastOwnPlacement);
         var workArea = TaskbarTracker.ToWorkAreaDipRect(_lastOwnPlacement);
         _flyoutWindow.ToggleAt(anchor, workArea, _currentPalette);

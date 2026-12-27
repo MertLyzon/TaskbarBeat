@@ -10,11 +10,11 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.4.1.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-2.4.2.exe`** and double-click to install.
    - Self-contained (.NET 8 runtime included — no extra downloads)
    - Per-user installation (no admin UAC prompt required)
    - English & Turkish setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean uninstaller
-2. **Portable ZIP:** Download **`TaskbarBeat-2.4.1-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-2.4.2-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
@@ -74,9 +74,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 2.4.1
+.\scripts\publish.ps1 -Version 2.4.2
 ```
-Outputs `publish/release/TaskbarBeat-Setup-2.4.1.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.4.1-win-x64-portable.zip`.
+Outputs `publish/release/TaskbarBeat-Setup-2.4.2.exe` (Inno Setup) and `publish/release/TaskbarBeat-2.4.2-win-x64-portable.zip`.
 
 ---
 

@@ -1,7 +1,7 @@
 param(
     [ValidateSet("win-x64", "win-arm64")]
     [string]$Runtime = "win-x64",
-    [string]$Version = "2.4.1",
+    [string]$Version = "2.4.2",
     [switch]$SkipInstaller
 )
 

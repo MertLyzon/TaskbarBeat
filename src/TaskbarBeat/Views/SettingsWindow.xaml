@@ -37,7 +37,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="TaskbarBeat" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource FluentTextPrimary}" />
-                        <TextBlock Text="v2.4.1 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
+                        <TextBlock Text="v2.4.2 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -152,7 +152,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.4.1" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.4.2" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
                             </Grid>

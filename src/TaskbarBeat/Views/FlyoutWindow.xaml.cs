@@ -35,6 +35,8 @@ public partial class FlyoutWindow : Window
     private WidgetPalette? _palette;
     private LinearGradientBrush? _cachedVisualizerBrush;
     private Color _cachedVisualizerAccent;
+    private Rect _lastAnchorDipRect;
+    private Rect _lastWorkAreaDipRect;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isFloatingMode;
     private bool _isHovered;
@@ -130,6 +132,14 @@ public partial class FlyoutWindow : Window
             HideFlyout();
         };
 
+        SizeChanged += (_, _) =>
+        {
+            if (IsVisible && !_isFloatingMode && _lastWorkAreaDipRect.Width > 0)
+            {
+                PositionDockedAboveWidget(_lastAnchorDipRect, _lastWorkAreaDipRect);
+            }
+        };
+
         _mediaService.MediaChanged += (_, info) =>
         {
             Dispatcher.BeginInvoke(() =>
@@ -166,6 +176,7 @@ public partial class FlyoutWindow : Window
 
     internal Border SourceBadgeElement => SourceBadge;
     internal Border SourceSegmentElement => SourceSegmentBorder;
+    internal Border CardBorderElement => CardBorder;
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -240,6 +251,8 @@ public partial class FlyoutWindow : Window
         }
 
         _currentMedia = _mediaService.CurrentMedia;
+        _lastAnchorDipRect = widgetAnchorDipRect;
+        _lastWorkAreaDipRect = monitorWorkAreaDipRect;
         ApplyPalette(palette);
         UpdateFloatingChrome();
         UpdateMediaUi();
@@ -250,9 +263,8 @@ public partial class FlyoutWindow : Window
         {
             ShowActivated = false;
             BeginAnimation(OpacityProperty, null);
-            CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-            Opacity = 0;
-            CardSlideTransform.Y = 10;
+            Opacity = 1.0;
+            PrepareCardEntrance();
             Show();
             ShowActivated = true;
             ApplyBackdrop(palette);
@@ -289,19 +301,32 @@ public partial class FlyoutWindow : Window
 
         _autoDismissTimer.Stop();
         _currentMedia = _mediaService.CurrentMedia;
+        _lastAnchorDipRect = widgetAnchorDipRect;
+        _lastWorkAreaDipRect = monitorWorkAreaDipRect;
         ApplyPalette(palette);
         UpdateFloatingChrome();
         UpdateMediaUi();
         RefreshVolumeFromSystem();
         PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
 
+        // Keep Window.Opacity = 1.0 on non-layered DWM Acrylic windows; animate inner CardBorder instead
         BeginAnimation(OpacityProperty, null);
-        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-        Opacity = 0;
-        CardSlideTransform.Y = 10;
+        Opacity = 1.0;
+        PrepareCardEntrance();
         Show();
         ApplyBackdrop(palette);
         PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
+
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            NativeMethods.SetWindowPos(
+                hwnd,
+                NativeMethods.HWND_TOPMOST,
+                0, 0, 0, 0,
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_SHOWWINDOW | NativeMethods.SWP_NOOWNERZORDER);
+            NativeMethods.SetForegroundWindow(hwnd);
+        }
 
         Activate();
         _timelineTimer.Start();
@@ -310,11 +335,19 @@ public partial class FlyoutWindow : Window
         AnimateEntrance();
     }
 
+    private void PrepareCardEntrance()
+    {
+        CardBorder.BeginAnimation(OpacityProperty, null);
+        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        CardBorder.Opacity = 0.0;
+        CardSlideTransform.Y = 6.0;
+    }
+
     private void AnimateEntrance()
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
-        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+        CardBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
     }
 
     public void HideFlyout()
@@ -323,6 +356,10 @@ public partial class FlyoutWindow : Window
         _timelineTimer.Stop();
         _visualizerTimer.Stop();
         _autoDismissTimer.Stop();
+        CardBorder.BeginAnimation(OpacityProperty, null);
+        CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        CardBorder.Opacity = 1.0;
+        CardSlideTransform.Y = 0.0;
         if (IsVisible)
         {
             Hide();
