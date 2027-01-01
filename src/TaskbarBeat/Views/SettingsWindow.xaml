@@ -170,19 +170,9 @@
                                     <ComboBox x:Name="AccentModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
+                                <Grid Margin="0,0,0,8">
                                     <TextBlock x:Name="LblAccentPreset" Text="Özel vurgu rengi" VerticalAlignment="Center" FontSize="12.5" />
-                                    <Border x:Name="AccentSwatchDot"
-                                            Grid.Column="1"
-                                            Width="16"
-                                            Height="16"
-                                            CornerRadius="8"
-                                            Margin="0,0,10,0"
-                                            VerticalAlignment="Center"
-                                            BorderBrush="{DynamicResource FluentBorder}"
-                                            BorderThickness="1" />
-                                    <ComboBox x:Name="AccentPresetCombo" Grid.Column="2" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                                    <TextBlock x:Name="ValAccentPresetName" Text="Zümrüt Yeşili" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" />
                                 </Grid>
 
                                 <StackPanel x:Name="AccentSwatchPanel" Orientation="Horizontal" Margin="0,0,0,12" />
@@ -262,7 +252,8 @@
                                 </Grid>
 
                                 <!-- Visual Style Preview Cards (Win11 Personalization Style) -->
-                                <Grid Margin="0,0,0,10">
+                                <TextBlock x:Name="LblWidgetStyle" Text="Widget stili" FontSize="12.5" Margin="0,4,0,6" />
+                                <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="8" />
@@ -272,7 +263,7 @@
                                     </Grid.ColumnDefinitions>
                                     <RadioButton x:Name="CardStyleSeamless" Grid.Column="0" GroupName="StyleCard" Style="{StaticResource FluentOptionCard}" Click="StyleCard_Click" Tag="0">
                                         <StackPanel>
-                                            <Border Height="22" CornerRadius="4" Background="#14FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" Padding="4,0" Margin="0,0,0,5">
+                                            <Border Height="22" CornerRadius="4" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="4,0" Margin="0,0,0,5">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" />
                                                     <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource FluentTextSecondary}" Opacity="0.7" />
@@ -305,14 +296,9 @@
                                     </RadioButton>
                                 </Grid>
 
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="LblWidgetStyle" Text="Widget stili" VerticalAlignment="Center" FontSize="12.5" />
-                                    <ComboBox x:Name="WidgetStyleCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
-                                </Grid>
-
                                 <!-- Visual Layout Preview Cards -->
-                                <Grid Margin="0,0,0,10">
+                                <TextBlock x:Name="LblWidgetLayout" Text="Yerleşim" FontSize="12.5" Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="8" />
@@ -349,12 +335,6 @@
                                             <TextBlock x:Name="CardLayoutArtOnlyText" Text="Sadece Simge" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                         </StackPanel>
                                     </RadioButton>
-                                </Grid>
-
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="LblWidgetLayout" Text="Yerleşim" VerticalAlignment="Center" FontSize="12.5" />
-                                    <ComboBox x:Name="WidgetLayoutCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
                                 <Grid Margin="0,0,0,10">

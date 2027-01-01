@@ -2294,8 +2294,8 @@ public sealed class CoreLogicTests
                 // Select Display 2 (index 2: 0=Shared, 1=Display1, 2=Display2)
                 window.ProfileScopeComboForTest.SelectedIndex = 2;
                 window.ChkUseCustomProfileForTest.IsChecked = true;
-                window.WidgetStyleComboForTest.SelectedIndex = 2; // SolidCard
-                window.WidgetLayoutComboForTest.SelectedIndex = 2; // ArtOnly
+                window.SelectWidgetStyleForTest(TaskbarWidgetStyle.SolidCard);
+                window.SelectWidgetLayoutForTest(WidgetLayoutStyle.ArtOnly);
                 window.Close();
 
                 var reloaded = new SettingsService(filePath);
@@ -2885,6 +2885,19 @@ public sealed class CoreLogicTests
         }
     }
 
+    private static int CountLogicalComboBoxes(DependencyObject root)
+    {
+        int count = root is System.Windows.Controls.ComboBox ? 1 : 0;
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject dep)
+            {
+                count += CountLogicalComboBoxes(dep);
+            }
+        }
+        return count;
+    }
+
     [Fact]
     public void SettingsWindow_VisualStyleCardsAndAccentSwatches_SyncWithSettings()
     {
@@ -2907,17 +2920,25 @@ public sealed class CoreLogicTests
                 };
                 window.Show();
 
+                // Verify zero duplicate dropdowns remain alongside visual cards / accent swatches
+                Assert.Equal(3, CountLogicalComboBoxes(window.PageGeneralElement)); // Language, Theme, AccentMode
+                Assert.Equal(6, CountLogicalComboBoxes(window.PageTaskbarElement)); // Monitor, ProfileScope, Alignment, ControlMode, IdleMode, HideDelay
+
                 Assert.Equal(ThemeService.AccentPresets.Length, window.AccentSwatchButtonsForTest.Count);
-                window.WidgetStyleComboForTest.SelectedIndex = 2; // SolidCard
-                window.WidgetLayoutComboForTest.SelectedIndex = 2; // ArtOnly
+                window.SelectWidgetStyleForTest(TaskbarWidgetStyle.SolidCard);
+                window.SelectWidgetLayoutForTest(WidgetLayoutStyle.ArtOnly);
+                window.SelectAccentPresetForTest(1); // Windows Blue (#0078D4)
 
                 Assert.True(window.CardStyleSolidForTest.IsChecked);
                 Assert.True(window.CardLayoutArtOnlyForTest.IsChecked);
+                Assert.True(window.AccentSwatchButtonsForTest[1].IsChecked);
                 window.Close();
 
                 var reloaded = new SettingsService(filePath);
                 Assert.Equal(TaskbarWidgetStyle.SolidCard, reloaded.Current.WidgetStyle);
                 Assert.Equal(WidgetLayoutStyle.ArtOnly, reloaded.Current.WidgetLayout);
+                Assert.Equal(AccentColorMode.Fixed, reloaded.Current.AccentMode);
+                Assert.Equal(ThemeService.AccentPresets[1].Hex, reloaded.Current.CustomAccentHex);
             });
         }
         finally

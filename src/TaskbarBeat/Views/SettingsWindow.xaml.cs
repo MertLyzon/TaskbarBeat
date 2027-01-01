@@ -53,15 +53,41 @@ public partial class SettingsWindow : Window
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
     private bool _loading = true;
     private string? _selectedProfileDevice;
+    private TaskbarWidgetStyle _selectedWidgetStyle = TaskbarWidgetStyle.Seamless;
+    private WidgetLayoutStyle _selectedWidgetLayout = WidgetLayoutStyle.Standard;
+    private int _selectedAccentPresetIndex;
 
     internal ComboBox ProfileScopeComboForTest => ProfileScopeCombo;
     internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
-    internal ComboBox WidgetStyleComboForTest => WidgetStyleCombo;
-    internal ComboBox WidgetLayoutComboForTest => WidgetLayoutCombo;
     internal TextBox SearchBoxForTest => SettingsSearchBox;
     internal RadioButton CardStyleSolidForTest => CardStyleSolid;
     internal RadioButton CardLayoutArtOnlyForTest => CardLayoutArtOnly;
+    internal StackPanel PageGeneralElement => PageGeneral;
+    internal StackPanel PageTaskbarElement => PageTaskbar;
     internal IReadOnlyList<RadioButton> AccentSwatchButtonsForTest => _accentSwatchButtons;
+
+    internal void SelectWidgetStyleForTest(TaskbarWidgetStyle style)
+    {
+        _selectedWidgetStyle = style;
+        SyncVisualOptionCards(_selectedWidgetStyle, _selectedWidgetLayout);
+        SaveCurrentFromUi();
+    }
+
+    internal void SelectWidgetLayoutForTest(WidgetLayoutStyle layout)
+    {
+        _selectedWidgetLayout = layout;
+        SyncVisualOptionCards(_selectedWidgetStyle, _selectedWidgetLayout);
+        SaveCurrentFromUi();
+    }
+
+    internal void SelectAccentPresetForTest(int index)
+    {
+        _loading = true;
+        AccentModeCombo.SelectedIndex = 1;
+        _selectedAccentPresetIndex = Math.Clamp(index, 0, ThemeService.AccentPresets.Length - 1);
+        _loading = false;
+        SaveCurrentFromUi();
+    }
 
     internal IReadOnlyList<SettingsSearchItem> SearchSettingsForTest(string query)
         => QuerySearchIndex(query);
@@ -185,7 +211,7 @@ public partial class SettingsWindow : Window
             _ => 0
         };
 
-        AccentPresetCombo.SelectedIndex = FindPresetIndex(s.CustomAccentHex);
+        _selectedAccentPresetIndex = FindPresetIndex(s.CustomAccentHex);
 
         LanguageCombo.SelectedIndex = s.Language == AppLanguage.English ? 1 : 0;
 
@@ -287,16 +313,6 @@ public partial class SettingsWindow : Window
             tr ? "Sol alt (Widgets alanı)" : "Bottom-left (Widgets area)",
             tr ? "Sağ alt (Sistem tepsisi yanı)" : "Bottom-right (Next to tray)");
 
-        RefillCombo(WidgetStyleCombo,
-            tr ? "Windows 11 Yerel (Şeffaf)" : "Native Seamless (Transparent)",
-            tr ? "Cam Kapsül (Glass Pill)" : "Glass Pill",
-            tr ? "Belirgin Kart (Solid)" : "Solid Card");
-
-        RefillCombo(WidgetLayoutCombo,
-            tr ? "Standart (2 satır)" : "Standard (2 lines)",
-            tr ? "Tek Satır Kompakt" : "Compact Single-Line",
-            tr ? "Sadece Albüm Kapağı" : "Album Art Only");
-
         RefillCombo(WindowModeCombo,
             tr ? "Görev çubuğuna sabit" : "Docked to taskbar",
             tr ? "Yüzer pencere (sürüklenebilir)" : "Floating window (draggable)");
@@ -327,11 +343,6 @@ public partial class SettingsWindow : Window
             tr ? "Windows Sistem Rengi (Kararlı)" : "Windows System Accent (Stable)",
             tr ? "Sabit Özel Renk" : "Fixed Custom Color",
             tr ? "Albüm Kapağına Uyarlı" : "Adaptive Album Art");
-
-        string[] presetLabels = ThemeService.AccentPresets
-            .Select(p => tr ? p.NameTr : p.NameEn)
-            .ToArray();
-        RefillCombo(AccentPresetCombo, presetLabels);
 
         RefillCombo(VisualizerStyleCombo,
             tr ? "Klasik Çubuklar" : "Classic Bars",
@@ -541,18 +552,8 @@ public partial class SettingsWindow : Window
         }
 
         AlignmentCombo.SelectedIndex = effective.Alignment == TaskbarAlignment.Right ? 1 : 0;
-        WidgetStyleCombo.SelectedIndex = effective.WidgetStyle switch
-        {
-            TaskbarWidgetStyle.GlassPill => 1,
-            TaskbarWidgetStyle.SolidCard => 2,
-            _ => 0
-        };
-        WidgetLayoutCombo.SelectedIndex = effective.WidgetLayout switch
-        {
-            WidgetLayoutStyle.CompactSingleLine => 1,
-            WidgetLayoutStyle.ArtOnly => 2,
-            _ => 0
-        };
+        _selectedWidgetStyle = effective.WidgetStyle;
+        _selectedWidgetLayout = effective.WidgetLayout;
         ControlModeCombo.SelectedIndex = effective.ControlMode switch
         {
             ControlDisplayMode.AlwaysVisible => 1,
@@ -600,7 +601,7 @@ public partial class SettingsWindow : Window
                 if (_loading) return;
                 _loading = true;
                 AccentModeCombo.SelectedIndex = 1; // Fixed custom color
-                AccentPresetCombo.SelectedIndex = idx;
+                _selectedAccentPresetIndex = idx;
                 _loading = false;
                 SaveCurrentFromUi();
             };
@@ -612,13 +613,25 @@ public partial class SettingsWindow : Window
     private void StyleCard_Click(object sender, RoutedEventArgs e)
     {
         if (_loading || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int idx)) return;
-        WidgetStyleCombo.SelectedIndex = Math.Clamp(idx, 0, 2);
+        _selectedWidgetStyle = Math.Clamp(idx, 0, 2) switch
+        {
+            1 => TaskbarWidgetStyle.GlassPill,
+            2 => TaskbarWidgetStyle.SolidCard,
+            _ => TaskbarWidgetStyle.Seamless
+        };
+        SaveCurrentFromUi();
     }
 
     private void LayoutCard_Click(object sender, RoutedEventArgs e)
     {
         if (_loading || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int idx)) return;
-        WidgetLayoutCombo.SelectedIndex = Math.Clamp(idx, 0, 2);
+        _selectedWidgetLayout = Math.Clamp(idx, 0, 2) switch
+        {
+            1 => WidgetLayoutStyle.CompactSingleLine,
+            2 => WidgetLayoutStyle.ArtOnly,
+            _ => WidgetLayoutStyle.Standard
+        };
+        SaveCurrentFromUi();
     }
 
     private void ClearHistoryBtn_Click(object sender, RoutedEventArgs e)
@@ -749,32 +762,31 @@ public partial class SettingsWindow : Window
         VisualizerSensSlider.IsEnabled = s.EnableVisualizer;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
-        WidgetStyleCombo.IsEnabled = layoutEditable;
-        WidgetLayoutCombo.IsEnabled = layoutEditable;
         if (CardStyleSeamless is not null) CardStyleSeamless.IsEnabled = layoutEditable;
         if (CardStyleGlass is not null) CardStyleGlass.IsEnabled = layoutEditable;
         if (CardStyleSolid is not null) CardStyleSolid.IsEnabled = layoutEditable;
         if (CardLayoutStandard is not null) CardLayoutStandard.IsEnabled = layoutEditable;
         if (CardLayoutCompact is not null) CardLayoutCompact.IsEnabled = layoutEditable;
         if (CardLayoutArtOnly is not null) CardLayoutArtOnly.IsEnabled = layoutEditable;
-        AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
         UpdateAccentSwatch(s);
         UpdateSafeZoneStatus(s);
     }
 
     private void UpdateAccentSwatch(AppSettings s)
     {
-        if (AccentSwatchDot is not null)
+        int presetIdx = FindPresetIndex(s.CustomAccentHex);
+        bool tr = s.Language == AppLanguage.Turkish;
+        if (ValAccentPresetName is not null)
         {
-            Color swatchColor = ThemeService.ParseHexOrDefault(s.CustomAccentHex, isDark: true);
-            AccentSwatchDot.Background = CreateFrozenBrush(swatchColor);
-            AccentSwatchDot.Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.4;
+            var preset = ThemeService.AccentPresets[presetIdx];
+            ValAccentPresetName.Text = tr ? preset.NameTr : preset.NameEn;
+            ValAccentPresetName.Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.45;
         }
 
-        int presetIdx = FindPresetIndex(s.CustomAccentHex);
         for (int i = 0; i < _accentSwatchButtons.Count; i++)
         {
             _accentSwatchButtons[i].IsChecked = s.AccentMode == AccentColorMode.Fixed && i == presetIdx;
+            _accentSwatchButtons[i].Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.6;
         }
     }
 
@@ -946,18 +958,8 @@ public partial class SettingsWindow : Window
         updated.TargetMonitorDevice = GetSelectedMonitorDevice();
 
         var chosenAlignment = AlignmentCombo.SelectedIndex == 1 ? TaskbarAlignment.Right : TaskbarAlignment.Left;
-        var chosenStyle = WidgetStyleCombo.SelectedIndex switch
-        {
-            1 => TaskbarWidgetStyle.GlassPill,
-            2 => TaskbarWidgetStyle.SolidCard,
-            _ => TaskbarWidgetStyle.Seamless
-        };
-        var chosenLayout = WidgetLayoutCombo.SelectedIndex switch
-        {
-            1 => WidgetLayoutStyle.CompactSingleLine,
-            2 => WidgetLayoutStyle.ArtOnly,
-            _ => WidgetLayoutStyle.Standard
-        };
+        var chosenStyle = _selectedWidgetStyle;
+        var chosenLayout = _selectedWidgetLayout;
         var chosenControlMode = ControlModeCombo.SelectedIndex switch
         {
             1 => ControlDisplayMode.AlwaysVisible,
@@ -1016,7 +1018,7 @@ public partial class SettingsWindow : Window
             2 => AccentColorMode.AlbumArt,
             _ => AccentColorMode.System
         };
-        int presetIdx = Math.Clamp(AccentPresetCombo.SelectedIndex, 0, ThemeService.AccentPresets.Length - 1);
+        int presetIdx = Math.Clamp(_selectedAccentPresetIndex, 0, ThemeService.AccentPresets.Length - 1);
         updated.CustomAccentHex = ThemeService.AccentPresets[presetIdx].Hex;
         updated.Language = LanguageCombo.SelectedIndex == 1 ? AppLanguage.English : AppLanguage.Turkish;
         updated.FloatingOpacity = Math.Round(FloatOpacitySlider.Value) / 100.0;
