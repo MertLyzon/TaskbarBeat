@@ -15,12 +15,16 @@ namespace TaskbarBeat.Views;
 public partial class WidgetWindow : Window
 {
     private static readonly SolidColorBrush SeamlessHitTestBrush = CreateFrozenBrush(Color.FromArgb(0x01, 0x00, 0x00, 0x00));
-    private static readonly SolidColorBrush SeamlessHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush SeamlessHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0x16, 0x00, 0x00, 0x00));
-    private static readonly SolidColorBrush GlassIdleDarkBrush = CreateFrozenBrush(Color.FromArgb(0x96, 0x1E, 0x1E, 0x22));
-    private static readonly SolidColorBrush GlassHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0xD0, 0x26, 0x26, 0x2B));
-    private static readonly SolidColorBrush GlassIdleLightBrush = CreateFrozenBrush(Color.FromArgb(0xB8, 0xF6, 0xF6, 0xFA));
-    private static readonly SolidColorBrush GlassHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush SeamlessHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush SeamlessHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    private static readonly LinearGradientBrush SeamlessHoverBorderDark = CreateVerticalBorderBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF));
+    private static readonly LinearGradientBrush SeamlessHoverBorderLight = CreateVerticalBorderBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00), Color.FromArgb(0x10, 0x00, 0x00, 0x00));
+    private static readonly SolidColorBrush GlassIdleDarkBrush = CreateFrozenBrush(Color.FromArgb(0xA4, 0x1C, 0x1C, 0x20));
+    private static readonly SolidColorBrush GlassHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0xCE, 0x25, 0x25, 0x2B));
+    private static readonly SolidColorBrush GlassIdleLightBrush = CreateFrozenBrush(Color.FromArgb(0xC4, 0xF6, 0xF6, 0xFA));
+    private static readonly SolidColorBrush GlassHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush ArtBorderDarkBrush = CreateFrozenBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush ArtBorderLightBrush = CreateFrozenBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
     private static readonly SolidColorBrush GlassControlsDarkBg = CreateFrozenBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush GlassControlsDarkBorder = CreateFrozenBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush GlassControlsLightBg = CreateFrozenBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
@@ -149,7 +153,13 @@ public partial class WidgetWindow : Window
     internal Border RootBorderElement => RootBorder;
     internal Border HoverOverlayElement => HoverControlsOverlay;
     internal Grid TextColumnElement => TextColumnGrid;
+    internal Grid MainContentElement => MainContentGrid;
+    internal Grid ArtContainerElement => ArtContainer;
     internal Canvas VisualizerCanvasElement => VisualizerCanvas;
+    internal string? BoundMonitorDevice => _boundMonitorDevice;
+
+    private AppSettings GetEffectiveSettings()
+        => _settingsService.Current.ResolveForMonitor(_boundMonitorDevice ?? _lastOwnPlacement.DeviceName);
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -172,6 +182,19 @@ public partial class WidgetWindow : Window
     private static SolidColorBrush CreateFrozenBrush(Color color)
     {
         var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static LinearGradientBrush CreateVerticalBorderBrush(Color top, Color bottom)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        brush.GradientStops.Add(new GradientStop(top, 0.0));
+        brush.GradientStops.Add(new GradientStop(bottom, 1.0));
         brush.Freeze();
         return brush;
     }
@@ -433,10 +456,13 @@ public partial class WidgetWindow : Window
 
     private void UpdateMediaUi(MediaSessionInfo info)
     {
-        var settings = _settingsService.Current;
+        var settings = GetEffectiveSettings();
         bool tr = settings.Language == AppLanguage.Turkish;
 
         ApplyPaletteAndControls();
+
+        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+        ApplyLayoutChrome(activeLayout);
 
         if (!info.HasSession || !info.HasTitle)
         {
@@ -451,6 +477,15 @@ public partial class WidgetWindow : Window
                 ArtistText.Text = tr ? "Oynatıcı bekleniyor" : "Waiting for player";
             }
 
+            if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
+            {
+                ArtistClip.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                ArtistClip.Visibility = Visibility.Visible;
+            }
+
             ArtImage.Source = null;
             ArtFallbackIcon.Visibility = Visibility.Visible;
             EqBadge.Visibility = Visibility.Collapsed;
@@ -460,7 +495,6 @@ public partial class WidgetWindow : Window
             return;
         }
 
-        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
         if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
         {
             string combined = string.IsNullOrWhiteSpace(info.Artist)
@@ -630,9 +664,54 @@ public partial class WidgetWindow : Window
         return brush;
     }
 
+    private void ApplyLayoutChrome(WidgetLayoutStyle activeLayout)
+    {
+        if (activeLayout == WidgetLayoutStyle.ArtOnly)
+        {
+            MainContentGrid.Margin = new Thickness(0);
+            ArtContainer.Margin = new Thickness(0);
+            ArtContainer.HorizontalAlignment = HorizontalAlignment.Center;
+            ArtContainer.Width = 30;
+            ArtContainer.Height = 30;
+            TextColumnGrid.Visibility = Visibility.Collapsed;
+            AlwaysControlsPanel.Visibility = Visibility.Collapsed;
+            ProgressHost.Margin = new Thickness(6, 0, 6, 1.5);
+            return;
+        }
+
+        MainContentGrid.Margin = new Thickness(5, 0, 6, 0);
+        ArtContainer.Margin = new Thickness(0, 0, 8, 0);
+        ArtContainer.HorizontalAlignment = HorizontalAlignment.Left;
+        ArtContainer.Width = 29;
+        ArtContainer.Height = 29;
+        TextColumnGrid.Visibility = Visibility.Visible;
+        ProgressHost.Margin = new Thickness(6, 0, 6, 1);
+
+        if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
+        {
+            TitleClip.Height = 18;
+            TitleText.FontSize = 12;
+        }
+        else
+        {
+            TitleClip.Height = 16;
+            TitleText.FontSize = 11.5;
+        }
+    }
+
+    private void AnimateArtHoverScale(double target)
+    {
+        var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(130))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        ArtHoverScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        ArtHoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+    }
+
     private void ApplyPaletteAndControls()
     {
-        var settings = _settingsService.Current;
+        var settings = GetEffectiveSettings();
         bool isDark = _themeService.ResolveIsDark(settings.Theme);
         Color accent = ThemeService.ResolveMediaAccentColor(
             settings,
@@ -655,6 +734,7 @@ public partial class WidgetWindow : Window
             TitleText.Foreground = _currentPalette.PrimaryTextBrush;
             ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
             ArtBorder.Background = _currentPalette.ArtFallbackBrush;
+            ArtBorder.BorderBrush = isDark ? ArtBorderDarkBrush : ArtBorderLightBrush;
             ArtFallbackIcon.Foreground = _currentPalette.SecondaryTextBrush;
 
             EqBar1.Fill = _currentPalette.AccentBrush;
@@ -706,7 +786,7 @@ public partial class WidgetWindow : Window
                 if (hovered)
                 {
                     RootBorder.Background = isDark ? SeamlessHoverDarkBrush : SeamlessHoverLightBrush;
-                    RootBorder.BorderBrush = TryFindResource("FluentElevationBorder") as Brush ?? _currentPalette.HoverBorderBrush;
+                    RootBorder.BorderBrush = isDark ? SeamlessHoverBorderDark : SeamlessHoverBorderLight;
                 }
                 else
                 {
@@ -805,10 +885,17 @@ public partial class WidgetWindow : Window
 
     private void UpdateVisibilityAndPlacement(bool forceTopmostPulse = false)
     {
-        var settings = _settingsService.Current;
-        string? monitorDevice = _boundMonitorDevice ?? settings.TargetMonitorDevice;
-        var placement = _taskbarTracker.ComputePlacementForMonitor(settings, monitorDevice);
+        // Guard against pre-Show() calls (SetManuallyHidden / SetSettingsPreviewActive) so _shouldBeVisible
+        // and RootBorder.Opacity never latch out of sync before _hwnd exists on secondary displays.
+        if (_hwnd == IntPtr.Zero || !IsLoaded) return;
+
+        var globalSettings = _settingsService.Current;
+        string? monitorDevice = _boundMonitorDevice ?? globalSettings.TargetMonitorDevice;
+        var placement = _taskbarTracker.ComputePlacementForMonitor(globalSettings, monitorDevice);
         _lastOwnPlacement = placement;
+
+        var settings = globalSettings.ResolveForMonitor(_boundMonitorDevice ?? placement.DeviceName);
+        bool monitorEnabled = globalSettings.IsMonitorEnabled(_boundMonitorDevice ?? placement.DeviceName);
 
         if (_effectiveLayoutOverride != placement.EffectiveLayout)
         {
@@ -816,7 +903,7 @@ public partial class WidgetWindow : Window
             UpdateMediaUi(_currentMedia);
         }
 
-        if (settings.IsFloatingMode)
+        if (globalSettings.IsFloatingMode || !monitorEnabled)
         {
             HideWidget();
             return;
@@ -850,6 +937,7 @@ public partial class WidgetWindow : Window
             if (Visibility != Visibility.Visible)
             {
                 Visibility = Visibility.Visible;
+                forceTopmostPulse = true;
             }
 
             bool isAboveTaskbar = _taskbarTracker.ApplyPlacement(_hwnd, placement, forceTopmostPulse);
@@ -900,10 +988,14 @@ public partial class WidgetWindow : Window
                     {
                         _eqStoryboard?.Begin(this, isControllable: true);
                     }
-                    if (_settingsService.Current.ScrollLongText && _currentMedia.HasSession)
+                    if (settings.ScrollLongText && _currentMedia.HasSession)
                     {
                         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
                     }
+                }
+                else if (RootBorder.Opacity < 0.99 && !RootBorder.HasAnimatedProperties)
+                {
+                    AnimateRootOpacity(1.0, 140, collapseWhenDone: false);
                 }
 
                 WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
@@ -1060,13 +1152,20 @@ public partial class WidgetWindow : Window
 
     private void Root_MouseEnter(object sender, MouseEventArgs e)
     {
+        var effective = GetEffectiveSettings();
+        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? effective.WidgetLayout;
         _isHovered = true;
         _hoverForcedByCursorWake = false;
         _lastInteractionUtc = DateTime.UtcNow;
-        ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: true);
+        ApplySurfaceStyle(effective, _currentPalette.IsDark, hovered: true);
 
-        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover
-            && (_effectiveLayoutOverride ?? _settingsService.Current.WidgetLayout) != WidgetLayoutStyle.ArtOnly
+        if (activeLayout == WidgetLayoutStyle.ArtOnly)
+        {
+            AnimateArtHoverScale(1.06);
+        }
+
+        if (effective.ControlMode == ControlDisplayMode.OnHover
+            && activeLayout != WidgetLayoutStyle.ArtOnly
             && (_currentMedia.HasSession || _settingsPreviewActive))
         {
             SetHoverControlsVisible(visible: true, animate: true);
@@ -1075,11 +1174,13 @@ public partial class WidgetWindow : Window
 
     private void Root_MouseLeave(object sender, MouseEventArgs e)
     {
+        var effective = GetEffectiveSettings();
         _isHovered = false;
         _hoverForcedByCursorWake = false;
-        ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: false);
+        ApplySurfaceStyle(effective, _currentPalette.IsDark, hovered: false);
+        AnimateArtHoverScale(1.0);
 
-        if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover)
+        if (effective.ControlMode == ControlDisplayMode.OnHover)
         {
             SetHoverControlsVisible(visible: false, animate: true);
         }
@@ -1174,8 +1275,72 @@ public partial class WidgetWindow : Window
             : (tr ? "Uygulamayı Aç" : "Open App");
         CtxOpenApp.IsEnabled = _currentMedia.HasSession;
         CtxDetach.Header = tr ? "Yüzer Pencereye Ayır" : "Detach to Floating Window";
+
+        var effective = GetEffectiveSettings();
+        string? dev = _boundMonitorDevice ?? _lastOwnPlacement.DeviceName;
+        bool hasCustomProfile = _settingsService.Current.TryGetMonitorProfile(dev, out _);
+        CtxDisplayAppearance.Header = _settingsService.Current.TargetMonitorDevice == AppSettings.AllMonitorsToken
+            ? (tr ? "Görünüm (Bu Ekran)" : "Appearance (This Display)")
+            : (tr ? "Görünüm" : "Appearance");
+        CtxStyleSeamless.Header = tr ? "Şeffaf (Windows 11)" : "Seamless (Windows 11)";
+        CtxStyleGlass.Header = tr ? "Cam Kapsül" : "Glass Pill";
+        CtxStyleSolid.Header = tr ? "Belirgin Kart" : "Solid Card";
+        CtxStyleSeamless.IsChecked = effective.WidgetStyle == TaskbarWidgetStyle.Seamless;
+        CtxStyleGlass.IsChecked = effective.WidgetStyle == TaskbarWidgetStyle.GlassPill;
+        CtxStyleSolid.IsChecked = effective.WidgetStyle == TaskbarWidgetStyle.SolidCard;
+
+        CtxLayoutStandard.Header = tr ? "Standart (2 satır)" : "Standard (2 lines)";
+        CtxLayoutCompact.Header = tr ? "Tek Satır" : "Compact Single-Line";
+        CtxLayoutArtOnly.Header = tr ? "Sadece Simge" : "Icon Only";
+        CtxLayoutStandard.IsChecked = effective.WidgetLayout == WidgetLayoutStyle.Standard;
+        CtxLayoutCompact.IsChecked = effective.WidgetLayout == WidgetLayoutStyle.CompactSingleLine;
+        CtxLayoutArtOnly.IsChecked = effective.WidgetLayout == WidgetLayoutStyle.ArtOnly;
+
+        CtxResetMonitorProfile.Header = tr ? "Ortak Varsayılana Dön" : "Reset to Shared Default";
+        var resetVis = hasCustomProfile ? Visibility.Visible : Visibility.Collapsed;
+        CtxResetProfileSep.Visibility = resetVis;
+        CtxResetMonitorProfile.Visibility = resetVis;
+
         CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
         CtxExit.Header = tr ? "Çıkış" : "Exit";
+    }
+
+    private void CtxDisplayStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } || !Enum.TryParse<TaskbarWidgetStyle>(tag, out var style)) return;
+        UpdateThisDisplaySetting(s => s.WidgetStyle = style, p => p.WidgetStyle = style);
+    }
+
+    private void CtxDisplayLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { Tag: string tag } || !Enum.TryParse<WidgetLayoutStyle>(tag, out var layout)) return;
+        UpdateThisDisplaySetting(s => s.WidgetLayout = layout, p => p.WidgetLayout = layout);
+    }
+
+    private void CtxResetMonitorProfile_Click(object sender, RoutedEventArgs e)
+    {
+        string? dev = _boundMonitorDevice ?? _lastOwnPlacement.DeviceName;
+        if (string.IsNullOrWhiteSpace(dev)) return;
+        _settingsService.Update(s => s.RemoveMonitorProfile(dev));
+    }
+
+    private void UpdateThisDisplaySetting(Action<AppSettings> globalMutator, Action<MonitorWidgetProfile> profileMutator)
+    {
+        string? dev = _boundMonitorDevice ?? _lastOwnPlacement.DeviceName;
+        if (_settingsService.Current.TargetMonitorDevice == AppSettings.AllMonitorsToken && !string.IsNullOrWhiteSpace(dev))
+        {
+            _settingsService.Update(s =>
+            {
+                var profile = s.TryGetMonitorProfile(dev, out var existing) && existing is not null
+                    ? existing.Clone()
+                    : MonitorWidgetProfile.FromGlobal(s);
+                profileMutator(profile);
+                s.SetMonitorProfile(dev, profile);
+            });
+            return;
+        }
+
+        _settingsService.Update(globalMutator);
     }
 
     private async void CtxPlayPause_Click(object sender, RoutedEventArgs e) => await _mediaService.TogglePlayPauseAsync();

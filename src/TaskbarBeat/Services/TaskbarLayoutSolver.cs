@@ -8,7 +8,8 @@ public sealed record TaskbarZoneSnapshot(
     PixelRect? TaskListRect,
     PixelRect? TrayNotifyRect,
     double DpiScale,
-    bool IsSecondary);
+    bool IsSecondary,
+    bool IsTaskbarCentered = true);
 
 public readonly record struct SolvedWidgetLayout(
     int LeftPx,
@@ -75,6 +76,34 @@ public static class TaskbarLayoutSolver
                 : zone.TaskListRect.Value.Right;
         }
 
+        // Detect Windows 11's uninitialized full-span legacy container on secondary taskbars
+        // (Start flush at left edge + MSTaskListWClass stretching all the way to TaskbarRect.Right).
+        int fullSpanTolerance = (int)Math.Round(10 * dpi);
+        bool isBogusFullSpan = centerLeft.HasValue
+                               && centerRight.HasValue
+                               && centerLeft.Value <= zone.TaskbarRect.Left + fullSpanTolerance
+                               && centerRight.Value >= zone.TaskbarRect.Right - fullSpanTolerance;
+
+        if (isBogusFullSpan)
+        {
+            int taskbarW = Math.Max(0, zone.TaskbarRect.Width);
+            if (zone.IsTaskbarCentered)
+            {
+                // Reserve a conservative centered Start+Apps band so left/right widgets sit cleanly in open Win11 space
+                int reservedCenter = Math.Min((int)Math.Round(taskbarW * 0.36), (int)Math.Round(560 * dpi));
+                int mid = zone.TaskbarRect.Left + (taskbarW / 2);
+                centerLeft = mid - (reservedCenter / 2);
+                centerRight = mid + (reservedCenter / 2);
+            }
+            else
+            {
+                // Left-aligned taskbar: reserve left Start+Apps strip so Left alignment flips cleanly to Right safe zone
+                int reservedLeft = Math.Min((int)Math.Round(taskbarW * 0.45), (int)Math.Round(640 * dpi));
+                centerLeft = zone.TaskbarRect.Left;
+                centerRight = zone.TaskbarRect.Left + reservedLeft;
+            }
+        }
+
         // 3. Compute Left and Right safe zones
         int leftZoneStart = zone.TaskbarRect.Left + edgePadPx;
         int leftZoneEnd = centerLeft.HasValue ? centerLeft.Value - gapPx : rightSafeEdge;
@@ -84,7 +113,7 @@ public static class TaskbarLayoutSolver
         int rightZoneEnd = Math.Max(rightZoneStart, rightSafeEdge);
         int rightZoneWidth = Math.Max(0, rightZoneEnd - rightZoneStart);
 
-        int artOnlyPx = (int)Math.Round(44 * dpi);
+        int artOnlyPx = (int)Math.Round(42 * dpi);
         int minTextWidthPx = (int)Math.Round(140 * dpi);
 
         // 4. Pick side (auto-flip from Left to Right if user has Windows taskbar icons left-aligned!)

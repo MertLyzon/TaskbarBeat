@@ -30,6 +30,12 @@ public partial class SettingsWindow : Window
 
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
     private bool _loading = true;
+    private string? _selectedProfileDevice;
+
+    internal ComboBox ProfileScopeComboForTest => ProfileScopeCombo;
+    internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
+    internal ComboBox WidgetStyleComboForTest => WidgetStyleCombo;
+    internal ComboBox WidgetLayoutComboForTest => WidgetLayoutCombo;
 
     public SettingsWindow(
         SettingsService settingsService,
@@ -118,29 +124,9 @@ public partial class SettingsWindow : Window
         _loading = true;
 
         PopulateLocalizedCombos(s.Language, s.TargetMonitorDevice);
+        PopulateProfileScopeCombo(s);
         ApplyLocalization(s.Language);
-
-        AlignmentCombo.SelectedIndex = s.Alignment == TaskbarAlignment.Right ? 1 : 0;
-        WidgetStyleCombo.SelectedIndex = s.WidgetStyle switch
-        {
-            TaskbarWidgetStyle.GlassPill => 1,
-            TaskbarWidgetStyle.SolidCard => 2,
-            _ => 0
-        };
-        WidgetLayoutCombo.SelectedIndex = s.WidgetLayout switch
-        {
-            WidgetLayoutStyle.CompactSingleLine => 1,
-            WidgetLayoutStyle.ArtOnly => 2,
-            _ => 0
-        };
-        WindowModeCombo.SelectedIndex = s.IsFloatingMode ? 1 : 0;
-
-        ControlModeCombo.SelectedIndex = s.ControlMode switch
-        {
-            ControlDisplayMode.AlwaysVisible => 1,
-            ControlDisplayMode.Minimal => 2,
-            _ => 0
-        };
+        LoadProfileControlsFromSettings(s);
 
         IdleModeCombo.SelectedIndex = s.IdleMode switch
         {
@@ -179,9 +165,7 @@ public partial class SettingsWindow : Window
         LockPosCombo.SelectedIndex = Math.Clamp((int)s.LockKeysPosition, 0, 5);
         VolumeOsdPosCombo.SelectedIndex = Math.Clamp((int)s.VolumeOsdPosition, 0, 5);
 
-        WidthSlider.Value = s.WidgetWidth;
-        LeftOffsetSlider.Value = s.LeftOffsetPx;
-        VertOffsetSlider.Value = s.VerticalOffsetPx;
+        WindowModeCombo.SelectedIndex = s.IsFloatingMode ? 1 : 0;
         FloatOpacitySlider.Value = Math.Round(s.FloatingOpacity * 100);
         FlyoutDismissSlider.Value = s.FlyoutAutoDismissSeconds;
         VisualizerSensSlider.Value = s.VisualizerSensitivity;
@@ -374,6 +358,9 @@ public partial class SettingsWindow : Window
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
         SubTaskbar.Text = tr ? "Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." : "Changes appear immediately on your taskbar with live preview.";
         LblMonitor.Text = tr ? "Hedef ekran" : "Target display";
+        LblProfileScope.Text = tr ? "Özelleştirilecek ekran" : "Customize display";
+        ChkUseCustomProfile.Content = tr ? "Bu ekran için özel görünüm kullan" : "Use custom appearance for this display";
+        ChkMonitorEnabled.Content = tr ? "Bu ekranda widget'ı göster" : "Show widget on this display";
         LblAlignment.Text = tr ? "Hizalama" : "Alignment";
         LblWidgetStyle.Text = tr ? "Widget stili" : "Widget style";
         LblWidgetLayout.Text = tr ? "Yerleşim" : "Layout";
@@ -445,14 +432,137 @@ public partial class SettingsWindow : Window
             ValVisualizerSens.Text = $"{VisualizerSensSlider.Value:0.00}x";
     }
 
+    private void PopulateProfileScopeCombo(AppSettings s)
+    {
+        if (PerMonitorProfileSection is null || ProfileScopeCombo is null) return;
+
+        bool showSection = _monitors.Count > 1 && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
+        PerMonitorProfileSection.Visibility = showSection ? Visibility.Visible : Visibility.Collapsed;
+        if (!showSection)
+        {
+            _selectedProfileDevice = null;
+            return;
+        }
+
+        bool tr = s.Language == AppLanguage.Turkish;
+        string prevDevice = _selectedProfileDevice ?? string.Empty;
+        ProfileScopeCombo.Items.Clear();
+        ProfileScopeCombo.Items.Add(tr ? "Tüm Ekranlar (Ortak Varsayılan)" : "All Displays (Shared Default)");
+
+        int selectIdx = 0;
+        for (int i = 0; i < _monitors.Count; i++)
+        {
+            var m = _monitors[i];
+            bool hasCustom = s.TryGetMonitorProfile(m.DeviceName, out _);
+            string suffix = hasCustom ? (tr ? " • Özel" : " • Custom") : string.Empty;
+            ProfileScopeCombo.Items.Add($"{m.FormatLabel(i + 1, s.Language)}{suffix}");
+            if (!string.IsNullOrEmpty(prevDevice) && string.Equals(m.DeviceName, prevDevice, StringComparison.OrdinalIgnoreCase))
+            {
+                selectIdx = i + 1;
+            }
+        }
+
+        ProfileScopeCombo.SelectedIndex = selectIdx;
+        _selectedProfileDevice = selectIdx > 0 ? _monitors[selectIdx - 1].DeviceName : null;
+    }
+
+    private void LoadProfileControlsFromSettings(AppSettings s)
+    {
+        bool hasSpecific = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
+                           && _monitors.Count > 1
+                           && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
+        bool hasCustom = hasSpecific && s.TryGetMonitorProfile(_selectedProfileDevice, out _);
+        AppSettings effective = hasSpecific ? s.ResolveForMonitor(_selectedProfileDevice) : s;
+
+        if (ChkUseCustomProfile is not null)
+        {
+            ChkUseCustomProfile.Visibility = hasSpecific ? Visibility.Visible : Visibility.Collapsed;
+            ChkUseCustomProfile.IsChecked = hasCustom;
+        }
+        if (ChkMonitorEnabled is not null)
+        {
+            ChkMonitorEnabled.Visibility = hasCustom ? Visibility.Visible : Visibility.Collapsed;
+            ChkMonitorEnabled.IsChecked = !hasSpecific || s.IsMonitorEnabled(_selectedProfileDevice);
+        }
+
+        AlignmentCombo.SelectedIndex = effective.Alignment == TaskbarAlignment.Right ? 1 : 0;
+        WidgetStyleCombo.SelectedIndex = effective.WidgetStyle switch
+        {
+            TaskbarWidgetStyle.GlassPill => 1,
+            TaskbarWidgetStyle.SolidCard => 2,
+            _ => 0
+        };
+        WidgetLayoutCombo.SelectedIndex = effective.WidgetLayout switch
+        {
+            WidgetLayoutStyle.CompactSingleLine => 1,
+            WidgetLayoutStyle.ArtOnly => 2,
+            _ => 0
+        };
+        ControlModeCombo.SelectedIndex = effective.ControlMode switch
+        {
+            ControlDisplayMode.AlwaysVisible => 1,
+            ControlDisplayMode.Minimal => 2,
+            _ => 0
+        };
+        WidthSlider.Value = effective.WidgetWidth;
+        LeftOffsetSlider.Value = effective.LeftOffsetPx;
+        VertOffsetSlider.Value = effective.VerticalOffsetPx;
+        UpdateSliderReadouts();
+    }
+
+    private void ProfileScopeCombo_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+
+        int idx = ProfileScopeCombo.SelectedIndex;
+        _selectedProfileDevice = (idx > 0 && idx - 1 < _monitors.Count) ? _monitors[idx - 1].DeviceName : null;
+
+        _loading = true;
+        LoadProfileControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
+    }
+
+    private void ChkUseCustomProfile_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || string.IsNullOrWhiteSpace(_selectedProfileDevice)) return;
+
+        bool enableCustom = ChkUseCustomProfile.IsChecked == true;
+        var updated = _settingsService.Current.Clone();
+        if (enableCustom)
+        {
+            if (!updated.TryGetMonitorProfile(_selectedProfileDevice, out _))
+            {
+                updated.SetMonitorProfile(_selectedProfileDevice, MonitorWidgetProfile.FromGlobal(updated));
+            }
+        }
+        else
+        {
+            updated.RemoveMonitorProfile(_selectedProfileDevice);
+        }
+
+        _settingsService.Save(updated);
+
+        _loading = true;
+        PopulateProfileScopeCombo(_settingsService.Current);
+        LoadProfileControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
+    }
+
     private void UpdateControlAvailability(AppSettings s)
     {
         bool floating = s.IsFloatingMode;
-        WidthSlider.IsEnabled = !floating;
-        LeftOffsetSlider.IsEnabled = !floating;
-        VertOffsetSlider.IsEnabled = !floating;
+        bool editingDisplay = !string.IsNullOrWhiteSpace(_selectedProfileDevice) && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
+        bool customEnabled = !editingDisplay || s.TryGetMonitorProfile(_selectedProfileDevice, out _);
+        bool layoutEditable = !floating && customEnabled;
+
+        WidthSlider.IsEnabled = layoutEditable;
+        LeftOffsetSlider.IsEnabled = layoutEditable;
+        VertOffsetSlider.IsEnabled = layoutEditable;
         MonitorCombo.IsEnabled = !floating;
-        AlignmentCombo.IsEnabled = !floating;
+        AlignmentCombo.IsEnabled = layoutEditable;
+        ControlModeCombo.IsEnabled = layoutEditable;
         FloatOpacitySlider.IsEnabled = floating;
         HideDelayCombo.IsEnabled = s.IdleMode == IdleBehavior.AutoHide && !floating;
         FlyoutDismissSlider.IsEnabled = s.ShowFlyoutOnMediaKeys;
@@ -460,8 +570,8 @@ public partial class SettingsWindow : Window
         VisualizerSensSlider.IsEnabled = s.EnableVisualizer;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
-        WidgetStyleCombo.IsEnabled = !floating;
-        WidgetLayoutCombo.IsEnabled = !floating;
+        WidgetStyleCombo.IsEnabled = layoutEditable;
+        WidgetLayoutCombo.IsEnabled = layoutEditable;
         AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
         UpdateAccentSwatch(s);
         UpdateSafeZoneStatus(s);
@@ -489,7 +599,10 @@ public partial class SettingsWindow : Window
 
         try
         {
-            var p = _taskbarTracker.ComputePlacementForMonitor(s, s.TargetMonitorDevice);
+            string targetDev = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
+                ? _selectedProfileDevice
+                : s.TargetMonitorDevice;
+            var p = _taskbarTracker.ComputePlacementForMonitor(s, targetDev);
             int availDip = (int)Math.Round(p.AvailableZoneWidthPx / Math.Max(0.5, p.DpiScale));
             int trayDip = (int)Math.Round(p.TrayReservedWidthPx / Math.Max(0.5, p.DpiScale));
             string status = p.FitsCleanly
@@ -589,11 +702,24 @@ public partial class SettingsWindow : Window
             _loading = true;
             string currentMon = GetSelectedMonitorDevice();
             PopulateLocalizedCombos(selectedLang, currentMon);
+            var preview = _settingsService.Current.Clone();
+            preview.Language = selectedLang;
+            preview.TargetMonitorDevice = currentMon;
+            PopulateProfileScopeCombo(preview);
             ApplyLocalization(selectedLang);
             _loading = false;
         }
 
         SaveCurrentFromUi();
+
+        if (ReferenceEquals(sender, MonitorCombo))
+        {
+            _loading = true;
+            PopulateProfileScopeCombo(_settingsService.Current);
+            LoadProfileControlsFromSettings(_settingsService.Current);
+            UpdateControlAvailability(_settingsService.Current);
+            _loading = false;
+        }
     }
 
     private string GetSelectedMonitorDevice()
@@ -625,26 +751,59 @@ public partial class SettingsWindow : Window
 
         var updated = _settingsService.Current.Clone();
         updated.TargetMonitorDevice = GetSelectedMonitorDevice();
-        updated.Alignment = AlignmentCombo.SelectedIndex == 1 ? TaskbarAlignment.Right : TaskbarAlignment.Left;
-        updated.WidgetStyle = WidgetStyleCombo.SelectedIndex switch
+
+        var chosenAlignment = AlignmentCombo.SelectedIndex == 1 ? TaskbarAlignment.Right : TaskbarAlignment.Left;
+        var chosenStyle = WidgetStyleCombo.SelectedIndex switch
         {
             1 => TaskbarWidgetStyle.GlassPill,
             2 => TaskbarWidgetStyle.SolidCard,
             _ => TaskbarWidgetStyle.Seamless
         };
-        updated.WidgetLayout = WidgetLayoutCombo.SelectedIndex switch
+        var chosenLayout = WidgetLayoutCombo.SelectedIndex switch
         {
             1 => WidgetLayoutStyle.CompactSingleLine,
             2 => WidgetLayoutStyle.ArtOnly,
             _ => WidgetLayoutStyle.Standard
         };
-        updated.IsFloatingMode = WindowModeCombo.SelectedIndex == 1;
-        updated.ControlMode = ControlModeCombo.SelectedIndex switch
+        var chosenControlMode = ControlModeCombo.SelectedIndex switch
         {
             1 => ControlDisplayMode.AlwaysVisible,
             2 => ControlDisplayMode.Minimal,
             _ => ControlDisplayMode.OnHover
         };
+        double chosenWidth = Math.Round(WidthSlider.Value);
+        int chosenLeftOffset = (int)Math.Round(LeftOffsetSlider.Value);
+        int chosenVertOffset = (int)Math.Round(VertOffsetSlider.Value);
+
+        bool editingCustomProfile = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
+                                    && updated.TargetMonitorDevice == AppSettings.AllMonitorsToken
+                                    && ChkUseCustomProfile?.IsChecked == true;
+        if (editingCustomProfile && !string.IsNullOrWhiteSpace(_selectedProfileDevice))
+        {
+            updated.SetMonitorProfile(_selectedProfileDevice, new MonitorWidgetProfile
+            {
+                Enabled = ChkMonitorEnabled?.IsChecked != false,
+                Alignment = chosenAlignment,
+                WidgetStyle = chosenStyle,
+                WidgetLayout = chosenLayout,
+                ControlMode = chosenControlMode,
+                WidgetWidth = chosenWidth,
+                LeftOffsetPx = chosenLeftOffset,
+                VerticalOffsetPx = chosenVertOffset
+            });
+        }
+        else if (string.IsNullOrWhiteSpace(_selectedProfileDevice) || updated.TargetMonitorDevice != AppSettings.AllMonitorsToken)
+        {
+            updated.Alignment = chosenAlignment;
+            updated.WidgetStyle = chosenStyle;
+            updated.WidgetLayout = chosenLayout;
+            updated.ControlMode = chosenControlMode;
+            updated.WidgetWidth = chosenWidth;
+            updated.LeftOffsetPx = chosenLeftOffset;
+            updated.VerticalOffsetPx = chosenVertOffset;
+        }
+
+        updated.IsFloatingMode = WindowModeCombo.SelectedIndex == 1;
         updated.IdleMode = IdleModeCombo.SelectedIndex switch
         {
             1 => IdleBehavior.ShowPaused,
@@ -667,9 +826,6 @@ public partial class SettingsWindow : Window
         int presetIdx = Math.Clamp(AccentPresetCombo.SelectedIndex, 0, ThemeService.AccentPresets.Length - 1);
         updated.CustomAccentHex = ThemeService.AccentPresets[presetIdx].Hex;
         updated.Language = LanguageCombo.SelectedIndex == 1 ? AppLanguage.English : AppLanguage.Turkish;
-        updated.WidgetWidth = Math.Round(WidthSlider.Value);
-        updated.LeftOffsetPx = (int)Math.Round(LeftOffsetSlider.Value);
-        updated.VerticalOffsetPx = (int)Math.Round(VertOffsetSlider.Value);
         updated.FloatingOpacity = Math.Round(FloatOpacitySlider.Value) / 100.0;
         updated.ShowFlyoutOnMediaKeys = ChkMediaKeyFlyout.IsChecked == true;
         updated.FlyoutAutoDismissSeconds = (int)Math.Round(FlyoutDismissSlider.Value);

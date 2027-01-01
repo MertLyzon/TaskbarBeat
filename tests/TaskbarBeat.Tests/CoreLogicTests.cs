@@ -916,7 +916,7 @@ public sealed class CoreLogicTests
         var artOnly = TaskbarLayoutSolver.Solve(ultraTightZone, settings);
         Assert.True(artOnly.FitsCleanly);
         Assert.Equal(WidgetLayoutStyle.ArtOnly, artOnly.EffectiveLayout);
-        Assert.Equal(44, artOnly.WidthPx);
+        Assert.Equal(42, artOnly.WidthPx);
     }
 
     [Fact]
@@ -2047,5 +2047,308 @@ public sealed class CoreLogicTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void AppSettings_PerMonitorProfiles_ResolveIndependentlyAndPersistAcrossRestart()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_Profiles_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+        string exportPath = Path.Combine(tempDir, "export.json");
+
+        try
+        {
+            var svc = new SettingsService(filePath);
+            svc.Update(s =>
+            {
+                s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                s.ShowLyricsPanel = true;
+                s.SetMonitorProfile(@"\\.\DISPLAY1", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    Alignment = TaskbarAlignment.Left,
+                    WidgetStyle = TaskbarWidgetStyle.SolidCard,
+                    WidgetLayout = WidgetLayoutStyle.Standard,
+                    WidgetWidth = 260,
+                    LeftOffsetPx = 12
+                });
+                s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    Alignment = TaskbarAlignment.Right,
+                    WidgetStyle = TaskbarWidgetStyle.Seamless,
+                    WidgetLayout = WidgetLayoutStyle.ArtOnly,
+                    LeftOffsetPx = 8
+                });
+            });
+
+            // Simulate full app restart
+            var reloaded = new SettingsService(filePath);
+            Assert.True(reloaded.Current.ShowLyricsPanel);
+            Assert.Equal(AppSettings.AllMonitorsToken, reloaded.Current.TargetMonitorDevice);
+
+            var d1 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY1");
+            Assert.Equal(TaskbarWidgetStyle.SolidCard, d1.WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.Standard, d1.WidgetLayout);
+            Assert.Equal(TaskbarAlignment.Left, d1.Alignment);
+            Assert.Equal(260, d1.WidgetWidth);
+
+            var d2 = reloaded.Current.ResolveForMonitor(@"\\.\display2"); // case-insensitive
+            Assert.Equal(TaskbarWidgetStyle.Seamless, d2.WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.ArtOnly, d2.WidgetLayout);
+            Assert.Equal(TaskbarAlignment.Right, d2.Alignment);
+            Assert.Equal(8, d2.LeftOffsetPx);
+
+            // Export + import round-trip
+            reloaded.ExportToFile(exportPath);
+            var importedSvc = new SettingsService(Path.Combine(tempDir, "imported.json"));
+            var imported = importedSvc.ImportFromFile(exportPath);
+            Assert.True(imported.ShowLyricsPanel);
+            Assert.Equal(TaskbarWidgetStyle.SolidCard, imported.ResolveForMonitor(@"\\.\DISPLAY1").WidgetStyle);
+            Assert.Equal(WidgetLayoutStyle.ArtOnly, imported.ResolveForMonitor(@"\\.\DISPLAY2").WidgetLayout);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_MultiMonitorMixedProfiles_ComputesCardAndArtOnlyIndependently()
+    {
+        var baseSettings = new AppSettings { TargetMonitorDevice = AppSettings.AllMonitorsToken };
+        baseSettings.SetMonitorProfile(@"\\.\DISPLAY1", new MonitorWidgetProfile
+        {
+            WidgetStyle = TaskbarWidgetStyle.SolidCard,
+            WidgetLayout = WidgetLayoutStyle.Standard,
+            WidgetWidth = 260,
+            Alignment = TaskbarAlignment.Left
+        });
+        baseSettings.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+        {
+            WidgetStyle = TaskbarWidgetStyle.Seamless,
+            WidgetLayout = WidgetLayoutStyle.ArtOnly,
+            Alignment = TaskbarAlignment.Left
+        });
+
+        var zone1 = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+            StartRect: new PixelRect(948, 1392, 993, 1440),
+            TaskListRect: new PixelRect(993, 1392, 1437, 1440),
+            TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false);
+
+        var zone2 = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(2560, 1284, 4480, 1332),
+            StartRect: new PixelRect(3188, 1284, 3233, 1332),
+            TaskListRect: new PixelRect(3233, 1284, 3677, 1332),
+            TrayNotifyRect: null,
+            DpiScale: 1.0,
+            IsSecondary: true);
+
+        var solved1 = TaskbarLayoutSolver.Solve(zone1, baseSettings.ResolveForMonitor(@"\\.\DISPLAY1"));
+        var solved2 = TaskbarLayoutSolver.Solve(zone2, baseSettings.ResolveForMonitor(@"\\.\DISPLAY2"));
+
+        Assert.True(solved1.FitsCleanly);
+        Assert.Equal(WidgetLayoutStyle.Standard, solved1.EffectiveLayout);
+        Assert.Equal(260, solved1.WidthPx);
+
+        Assert.True(solved2.FitsCleanly);
+        Assert.Equal(WidgetLayoutStyle.ArtOnly, solved2.EffectiveLayout);
+        Assert.Equal(42, solved2.WidthPx);
+    }
+
+    [Fact]
+    public void WidgetWindow_PreShowCalls_DoNotPrematurelyLockVisibilityOrHideSecondMonitor()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_PreShow_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.IdleMode = IdleBehavior.ShowPlaceholder;
+                    s.SetMonitorProfile(@"\\.\DISPLAY1", new MonitorWidgetProfile
+                    {
+                        WidgetStyle = TaskbarWidgetStyle.SolidCard,
+                        WidgetLayout = WidgetLayoutStyle.Standard
+                    });
+                    s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                    {
+                        WidgetStyle = TaskbarWidgetStyle.Seamless,
+                        WidgetLayout = WidgetLayoutStyle.ArtOnly
+                    });
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var w1 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, @"\\.\DISPLAY1")
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                var w2 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, @"\\.\DISPLAY2")
+                {
+                    ShowActivated = false,
+                    Left = -18000,
+                    Top = -20000
+                };
+
+                // Exact pre-Show sequence from App.CreateAndAddWidget
+                w1.SetLyrics(Array.Empty<LyricLine>());
+                w1.SetManuallyHidden(false);
+                w1.SetSettingsPreviewActive(false);
+
+                w2.SetLyrics(Array.Empty<LyricLine>());
+                w2.SetManuallyHidden(false);
+                w2.SetSettingsPreviewActive(false);
+
+                w1.Show();
+                w2.Show();
+                w1.UpdateLayout();
+                w2.UpdateLayout();
+
+                Assert.Equal(Visibility.Visible, w1.Visibility);
+                Assert.Equal(Visibility.Visible, w2.Visibility);
+
+                // Display 1 uses Standard card layout; Display 2 uses centered ArtOnly icon layout
+                Assert.Equal(Visibility.Visible, w1.TextColumnElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, w2.TextColumnElement.Visibility);
+                Assert.Equal(new Thickness(0), w2.MainContentElement.Margin);
+                Assert.Equal(HorizontalAlignment.Center, w2.ArtContainerElement.HorizontalAlignment);
+
+                w1.Close();
+                w2.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_PerMonitorDisabledProfile_HidesOnlyThatMonitor()
+    {
+        var settings = new AppSettings { TargetMonitorDevice = AppSettings.AllMonitorsToken };
+        settings.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile { Enabled = false });
+
+        Assert.True(settings.IsMonitorEnabled(@"\\.\DISPLAY1"));
+        Assert.False(settings.IsMonitorEnabled(@"\\.\DISPLAY2"));
+    }
+
+    [Fact]
+    public void SettingsWindow_PerMonitorProfileEditor_LoadsAndSavesIndependentDisplayProfile()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ProfileUi_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.WidgetStyle = TaskbarWidgetStyle.Seamless;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                });
+
+                var monitors = new List<MonitorTaskbarInfo>
+                {
+                    new(IntPtr.Zero, IntPtr.Zero, @"\\.\DISPLAY1", true, new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1392), new PixelRect(0, 1392, 2560, 1440), 1.0, false),
+                    new(IntPtr.Zero, IntPtr.Zero, @"\\.\DISPLAY2", false, new PixelRect(2560, 0, 4480, 1080), new PixelRect(2560, 0, 4480, 1032), new PixelRect(2560, 1032, 4480, 1080), 1.0, false)
+                };
+
+                var window = new SettingsWindow(settings, monitors, ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                // Select Display 2 (index 2: 0=Shared, 1=Display1, 2=Display2)
+                window.ProfileScopeComboForTest.SelectedIndex = 2;
+                window.ChkUseCustomProfileForTest.IsChecked = true;
+                window.WidgetStyleComboForTest.SelectedIndex = 2; // SolidCard
+                window.WidgetLayoutComboForTest.SelectedIndex = 2; // ArtOnly
+                window.Close();
+
+                var reloaded = new SettingsService(filePath);
+                var d1 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY1");
+                var d2 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY2");
+
+                Assert.Equal(TaskbarWidgetStyle.Seamless, d1.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.Standard, d1.WidgetLayout);
+                Assert.Equal(TaskbarWidgetStyle.SolidCard, d2.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, d2.WidgetLayout);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_SecondaryMonitor_IgnoresBogusFullSpanTaskListAndPlacesCleanly()
+    {
+        var settings = new AppSettings
+        {
+            Alignment = TaskbarAlignment.Left,
+            WidgetWidth = 248,
+            LeftOffsetPx = 12,
+            WidgetLayout = WidgetLayoutStyle.Standard
+        };
+
+        // Exact live Shell_SecondaryTrayWnd uninitialized full-span bounds
+        var centeredZone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(2560, 1284, 4480, 1332),
+            StartRect: new PixelRect(2560, 1284, 2608, 1332),
+            TaskListRect: new PixelRect(2608, 1284, 4480, 1332),
+            TrayNotifyRect: null,
+            DpiScale: 1.0,
+            IsSecondary: true,
+            IsTaskbarCentered: true);
+
+        var centeredSolved = TaskbarLayoutSolver.Solve(centeredZone, settings);
+        Assert.True(centeredSolved.FitsCleanly);
+        Assert.False(centeredSolved.UsedFallbackSide);
+        Assert.Equal(248, centeredSolved.WidthPx);
+        Assert.Equal(2576, centeredSolved.LeftPx);
+        Assert.Equal(WidgetLayoutStyle.Standard, centeredSolved.EffectiveLayout);
+
+        var leftAlignedZone = centeredZone with { IsTaskbarCentered = false };
+        var leftSolved = TaskbarLayoutSolver.Solve(leftAlignedZone, settings);
+        Assert.True(leftSolved.FitsCleanly);
+        Assert.True(leftSolved.UsedFallbackSide);
+        Assert.True(leftSolved.LeftPx + leftSolved.WidthPx <= 4480 - 116);
     }
 }

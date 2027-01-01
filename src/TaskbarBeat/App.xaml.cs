@@ -44,6 +44,7 @@ public partial class App : Application
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+        SessionEnding += (_, _) => { try { _settingsService?.FlushPendingSave(); } catch { } };
 
         LoggerService.Info("TaskbarBeat v2.6.0 starting...");
 
@@ -205,6 +206,19 @@ public partial class App : Application
             var initialPalette = ResolveStablePalette(_settingsService.Current);
             ApplyGlobalFluentResources(initialPalette);
             _trayIconService.UpdateState(_mediaService.CurrentMedia, _settingsService.Current, _isManuallyHidden);
+
+            _taskbarTracker.MonitorsChanged += (_, _) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (_settingsService is null) return;
+                    if (_settingsService.Current.TargetMonitorDevice == AppSettings.AllMonitorsToken || _widgetWindows.Count == 0)
+                    {
+                        LoggerService.Info("Monitor topology changed; rebuilding taskbar widget windows.");
+                        RebuildWidgetWindows();
+                    }
+                });
+            };
 
             RebuildWidgetWindows();
             _taskbarTracker.Start();

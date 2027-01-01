@@ -87,6 +87,7 @@ public partial class FlyoutWindow : Window
         _sleepTimerService = sleepTimerService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
+        _showLyricsPanel = _settingsService.Current.ShowLyricsPanel;
 
         _visualizerBars = new Rectangle[SpectrumAnalyzer.DefaultBandCount];
         for (int i = 0; i < _visualizerBars.Length; i++)
@@ -961,6 +962,7 @@ public partial class FlyoutWindow : Window
         {
             LyricsToggleBtn.Foreground = _showLyricsPanel ? _palette.AccentBrush : _palette.PrimaryTextBrush;
         }
+        _settingsService.Update(s => s.ShowLyricsPanel = _showLyricsPanel);
         UpdateLyricsView();
     }
 

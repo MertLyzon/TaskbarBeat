@@ -202,6 +202,20 @@
                                     <ComboBox x:Name="MonitorCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
+                                <StackPanel x:Name="PerMonitorProfileSection" Visibility="Collapsed" Margin="0,0,0,10">
+                                    <Border CornerRadius="8" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="12,10">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="208" /></Grid.ColumnDefinitions>
+                                                <TextBlock x:Name="LblProfileScope" Text="Özelleştirilecek ekran" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" />
+                                                <ComboBox x:Name="ProfileScopeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="ProfileScopeCombo_Changed" />
+                                            </Grid>
+                                            <CheckBox x:Name="ChkUseCustomProfile" Style="{StaticResource FluentToggleSwitch}" Content="Bu ekran için özel görünüm kullan" Margin="0,8,0,0" Visibility="Collapsed" Checked="ChkUseCustomProfile_Changed" Unchecked="ChkUseCustomProfile_Changed" />
+                                            <CheckBox x:Name="ChkMonitorEnabled" Style="{StaticResource FluentToggleSwitch}" Content="Bu ekranda widget'ı göster" Margin="0,6,0,0" Visibility="Collapsed" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblAlignment" Text="Hizalama" VerticalAlignment="Center" FontSize="12.5" />

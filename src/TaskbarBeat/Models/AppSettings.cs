@@ -83,6 +83,49 @@ public enum WidgetLayoutStyle
     ArtOnly
 }
 
+public sealed class MonitorWidgetProfile
+{
+    public bool Enabled { get; set; } = true;
+    public TaskbarAlignment Alignment { get; set; } = TaskbarAlignment.Left;
+    public TaskbarWidgetStyle WidgetStyle { get; set; } = TaskbarWidgetStyle.Seamless;
+    public WidgetLayoutStyle WidgetLayout { get; set; } = WidgetLayoutStyle.Standard;
+    public ControlDisplayMode ControlMode { get; set; } = ControlDisplayMode.OnHover;
+    public double WidgetWidth { get; set; } = 248;
+    public int LeftOffsetPx { get; set; } = 12;
+    public int VerticalOffsetPx { get; set; } = 0;
+
+    public MonitorWidgetProfile Clone() => new()
+    {
+        Enabled = Enabled,
+        Alignment = Alignment,
+        WidgetStyle = WidgetStyle,
+        WidgetLayout = WidgetLayout,
+        ControlMode = ControlMode,
+        WidgetWidth = WidgetWidth,
+        LeftOffsetPx = LeftOffsetPx,
+        VerticalOffsetPx = VerticalOffsetPx
+    };
+
+    public void Clamp()
+    {
+        WidgetWidth = Math.Clamp(WidgetWidth, 180, 380);
+        LeftOffsetPx = Math.Clamp(LeftOffsetPx, 0, 400);
+        VerticalOffsetPx = Math.Clamp(VerticalOffsetPx, -8, 8);
+    }
+
+    public static MonitorWidgetProfile FromGlobal(AppSettings s) => new()
+    {
+        Enabled = true,
+        Alignment = s.Alignment,
+        WidgetStyle = s.WidgetStyle,
+        WidgetLayout = s.WidgetLayout,
+        ControlMode = s.ControlMode,
+        WidgetWidth = s.WidgetWidth,
+        LeftOffsetPx = s.LeftOffsetPx,
+        VerticalOffsetPx = s.VerticalOffsetPx
+    };
+}
+
 public sealed class AppSettings
 {
     public const string AllMonitorsToken = "__ALL__";
@@ -123,6 +166,10 @@ public sealed class AppSettings
     // Synced Lyrics (LRCLIB, 100% Free)
     public bool EnableSyncedLyrics { get; set; } = true;
     public bool ShowLyricsOnTaskbar { get; set; } = false;
+    public bool ShowLyricsPanel { get; set; } = false;
+
+    // Per-monitor layout/style overrides (keyed by Windows monitor device name, e.g. \\.\DISPLAY2)
+    public Dictionary<string, MonitorWidgetProfile> MonitorProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     // Per-App Volume & Global Hotkeys
     public bool PreferAppVolume { get; set; } = true;
@@ -187,6 +234,8 @@ public sealed class AppSettings
         VisualizerSensitivity = VisualizerSensitivity,
         EnableSyncedLyrics = EnableSyncedLyrics,
         ShowLyricsOnTaskbar = ShowLyricsOnTaskbar,
+        ShowLyricsPanel = ShowLyricsPanel,
+        MonitorProfiles = CloneMonitorProfiles(MonitorProfiles),
         PreferAppVolume = PreferAppVolume,
         EnableGlobalHotkeys = EnableGlobalHotkeys,
         EnableLockKeysOsd = EnableLockKeysOsd,
@@ -222,5 +271,99 @@ public sealed class AppSettings
         WidgetWidth = Math.Clamp(WidgetWidth, 180, 380);
         LeftOffsetPx = Math.Clamp(LeftOffsetPx, 0, 400);
         VerticalOffsetPx = Math.Clamp(VerticalOffsetPx, -8, 8);
+
+        var normalized = new Dictionary<string, MonitorWidgetProfile>(StringComparer.OrdinalIgnoreCase);
+        if (MonitorProfiles is not null)
+        {
+            foreach (var (key, profile) in MonitorProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(key) || profile is null) continue;
+                var clone = profile.Clone();
+                clone.Clamp();
+                normalized[key.Trim()] = clone;
+            }
+        }
+        MonitorProfiles = normalized;
+    }
+
+    public bool TryGetMonitorProfile(string? deviceName, out MonitorWidgetProfile? profile)
+    {
+        profile = null;
+        if (string.IsNullOrWhiteSpace(deviceName) || MonitorProfiles is null || MonitorProfiles.Count == 0)
+        {
+            return false;
+        }
+
+        string key = deviceName.Trim();
+        if (MonitorProfiles.TryGetValue(key, out var exact))
+        {
+            profile = exact;
+            return true;
+        }
+
+        foreach (var (k, v) in MonitorProfiles)
+        {
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase))
+            {
+                profile = v;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool IsMonitorEnabled(string? deviceName)
+        => !TryGetMonitorProfile(deviceName, out var profile) || profile is null || profile.Enabled;
+
+    public AppSettings ResolveForMonitor(string? deviceName)
+    {
+        if (!TryGetMonitorProfile(deviceName, out var profile) || profile is null)
+        {
+            return this;
+        }
+
+        var merged = Clone();
+        merged.Alignment = profile.Alignment;
+        merged.WidgetStyle = profile.WidgetStyle;
+        merged.WidgetLayout = profile.WidgetLayout;
+        merged.ControlMode = profile.ControlMode;
+        merged.WidgetWidth = profile.WidgetWidth;
+        merged.LeftOffsetPx = profile.LeftOffsetPx;
+        merged.VerticalOffsetPx = profile.VerticalOffsetPx;
+        merged.Clamp();
+        return merged;
+    }
+
+    public void SetMonitorProfile(string deviceName, MonitorWidgetProfile profile)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName) || profile is null) return;
+        MonitorProfiles ??= new Dictionary<string, MonitorWidgetProfile>(StringComparer.OrdinalIgnoreCase);
+        var copy = profile.Clone();
+        copy.Clamp();
+        MonitorProfiles[deviceName.Trim()] = copy;
+    }
+
+    public bool RemoveMonitorProfile(string deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName) || MonitorProfiles is null) return false;
+        string key = deviceName.Trim();
+        if (MonitorProfiles.Remove(key)) return true;
+
+        string? match = MonitorProfiles.Keys.FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+        return match is not null && MonitorProfiles.Remove(match);
+    }
+
+    private static Dictionary<string, MonitorWidgetProfile> CloneMonitorProfiles(Dictionary<string, MonitorWidgetProfile>? source)
+    {
+        var copy = new Dictionary<string, MonitorWidgetProfile>(StringComparer.OrdinalIgnoreCase);
+        if (source is null) return copy;
+
+        foreach (var (key, value) in source)
+        {
+            if (string.IsNullOrWhiteSpace(key) || value is null) continue;
+            copy[key.Trim()] = value.Clone();
+        }
+        return copy;
     }
 }

@@ -112,7 +112,21 @@ public sealed class SettingsService
         }
 
         string json = JsonSerializer.Serialize(Current, JsonOptions);
-        File.WriteAllText(_settingsFilePath, json);
+        string tmpPath = _settingsFilePath + ".tmp";
+        try
+        {
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, _settingsFilePath, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath)) File.Delete(tmpPath);
+            }
+            catch { }
+            File.WriteAllText(_settingsFilePath, json);
+        }
     }
 
     public void Update(Action<AppSettings> mutator)

@@ -78,10 +78,13 @@ public sealed class TaskbarTracker : IDisposable
     private NativeMethods.WinEventDelegate? _winEventDelegate;
     private int _zOrderSettleRemaining;
     private bool _cacheDirty = true;
+    private string _lastMonitorSignature = string.Empty;
+    private long _lastTopologyCheckTickMs;
     private bool _disposed;
 
     public TaskbarPlacement LastPlacement { get; private set; }
     public event EventHandler<TaskbarPlacement>? PlacementUpdated;
+    public event EventHandler? MonitorsChanged;
     internal TimeSpan CurrentWatchdogIntervalForTest => _watchdogTimer.Interval;
 
     public TaskbarTracker()
@@ -284,15 +287,17 @@ public sealed class TaskbarTracker : IDisposable
             ?? _cachedTaskbars.FirstOrDefault(t => t.IsPrimary)
             ?? _cachedTaskbars[0];
 
+        AppSettings effective = settings.ResolveForMonitor(target.DeviceName);
+
         // Refresh only this taskbar's live rect & child safe zones (very fast!)
         var zone = MeasureTaskbarZones(target);
         bool isHidden = !NativeMethods.IsWindowVisible(target.TaskbarHwnd)
                         || zone.TaskbarRect.Height < 10
                         || zone.TaskbarRect.Top >= target.MonitorRect.Bottom - 2;
 
-        bool isFullscreen = settings.HideInFullscreen && IsFullscreenActiveOnMonitor(target.MonitorHandle, target.MonitorRect);
+        bool isFullscreen = effective.HideInFullscreen && IsFullscreenActiveOnMonitor(target.MonitorHandle, target.MonitorRect);
 
-        var solved = TaskbarLayoutSolver.Solve(zone, settings);
+        var solved = TaskbarLayoutSolver.Solve(zone, effective);
 
         var placement = new TaskbarPlacement(
             LeftPx: solved.LeftPx,
@@ -336,6 +341,19 @@ public sealed class TaskbarTracker : IDisposable
         {
             _cachedTaskbars = EnumerateTaskbars().ToList();
             _cacheDirty = false;
+            _lastTopologyCheckTickMs = Environment.TickCount64;
+
+            string sig = string.Join("|", _cachedTaskbars.Select(t => t.DeviceName));
+            if (!string.IsNullOrEmpty(_lastMonitorSignature)
+                && !string.Equals(sig, _lastMonitorSignature, StringComparison.OrdinalIgnoreCase))
+            {
+                _lastMonitorSignature = sig;
+                MonitorsChanged?.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                _lastMonitorSignature = sig;
+            }
         }
     }
 
@@ -408,10 +426,28 @@ public sealed class TaskbarTracker : IDisposable
             TaskListRect: taskListRect,
             TrayNotifyRect: trayNotifyRect,
             DpiScale: dpiScale,
-            IsSecondary: !target.IsPrimary);
+            IsSecondary: !target.IsPrimary,
+            IsTaskbarCentered: ReadWindowsTaskbarCentered());
 
         _zoneCache[target.TaskbarHwnd] = (snapshot, nowMs);
         return snapshot;
+    }
+
+    private static bool ReadWindowsTaskbarCentered()
+    {
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", writable: false);
+            if (key?.GetValue("TaskbarAl") is int align)
+            {
+                return align != 0;
+            }
+        }
+        catch
+        {
+        }
+
+        return true;
     }
 
     public static Rect ToAnchorDipRect(TaskbarPlacement placement)
@@ -646,6 +682,43 @@ public sealed class TaskbarTracker : IDisposable
     private void RaiseRefresh()
     {
         if (_disposed) return;
+
+        long nowMs = Environment.TickCount64;
+        if (nowMs - _lastTopologyCheckTickMs >= 4000)
+        {
+            _lastTopologyCheckTickMs = nowMs;
+            int liveCount = 0;
+            bool anyInvalid = false;
+            foreach (var tb in _cachedTaskbars)
+            {
+                if (!NativeMethods.IsWindow(tb.TaskbarHwnd))
+                {
+                    anyInvalid = true;
+                    break;
+                }
+            }
+
+            if (!anyInvalid)
+            {
+                NativeMethods.EnumWindows((hwnd, _) =>
+                {
+                    string cls = NativeMethods.GetWindowClassName(hwnd);
+                    if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                    {
+                        liveCount++;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+
+            if (anyInvalid || liveCount != _cachedTaskbars.Count)
+            {
+                _cacheDirty = true;
+                _zoneCache.Clear();
+                EnsureTaskbarCache();
+            }
+        }
+
         PlacementUpdated?.Invoke(this, LastPlacement);
     }
 

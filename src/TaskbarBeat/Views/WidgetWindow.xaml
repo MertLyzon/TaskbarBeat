@@ -35,6 +35,17 @@
                 <Separator Style="{StaticResource FluentMenuSeparator}" />
                 <MenuItem x:Name="CtxSleepCancel" Style="{StaticResource FluentMenuItem}" Header="İptal" Click="CtxSleepCancel_Click" />
             </MenuItem>
+            <MenuItem x:Name="CtxDisplayAppearance" Style="{StaticResource FluentMenuItem}" Header="Görünüm (Bu Ekran)">
+                <MenuItem x:Name="CtxStyleSeamless" Style="{StaticResource FluentMenuItem}" Header="Şeffaf (Windows 11)" IsCheckable="True" Click="CtxDisplayStyle_Click" Tag="Seamless" />
+                <MenuItem x:Name="CtxStyleGlass" Style="{StaticResource FluentMenuItem}" Header="Cam Kapsül" IsCheckable="True" Click="CtxDisplayStyle_Click" Tag="GlassPill" />
+                <MenuItem x:Name="CtxStyleSolid" Style="{StaticResource FluentMenuItem}" Header="Belirgin Kart" IsCheckable="True" Click="CtxDisplayStyle_Click" Tag="SolidCard" />
+                <Separator Style="{StaticResource FluentMenuSeparator}" />
+                <MenuItem x:Name="CtxLayoutStandard" Style="{StaticResource FluentMenuItem}" Header="Standart (2 satır)" IsCheckable="True" Click="CtxDisplayLayout_Click" Tag="Standard" />
+                <MenuItem x:Name="CtxLayoutCompact" Style="{StaticResource FluentMenuItem}" Header="Tek Satır" IsCheckable="True" Click="CtxDisplayLayout_Click" Tag="CompactSingleLine" />
+                <MenuItem x:Name="CtxLayoutArtOnly" Style="{StaticResource FluentMenuItem}" Header="Sadece Simge" IsCheckable="True" Click="CtxDisplayLayout_Click" Tag="ArtOnly" />
+                <Separator x:Name="CtxResetProfileSep" Style="{StaticResource FluentMenuSeparator}" Visibility="Collapsed" />
+                <MenuItem x:Name="CtxResetMonitorProfile" Style="{StaticResource FluentMenuItem}" Header="Ortak Varsayılana Dön" Click="CtxResetMonitorProfile_Click" Visibility="Collapsed" />
+            </MenuItem>
             <MenuItem x:Name="CtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
             <MenuItem x:Name="CtxDetach" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="CtxDetach_Click" />
             <Separator Style="{StaticResource FluentMenuSeparator}" />
@@ -66,7 +77,7 @@
                     Visibility="Collapsed" />
 
             <!-- Main Content -->
-            <Grid Grid.Row="0" Margin="5,0,6,0">
+            <Grid x:Name="MainContentGrid" Grid.Row="0" Margin="5,0,6,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -74,16 +85,22 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Album Art + Mini Equalizer -->
-                <Grid Grid.Column="0"
+                <Grid x:Name="ArtContainer"
+                      Grid.Column="0"
                       Width="29"
                       Height="29"
                       VerticalAlignment="Center"
+                      HorizontalAlignment="Left"
                       Margin="0,0,8,0">
                     <Border x:Name="ArtBorder"
                             CornerRadius="6"
                             BorderThickness="1"
                             BorderBrush="#24FFFFFF"
-                            ClipToBounds="True">
+                            ClipToBounds="True"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="ArtHoverScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <Grid>
                             <TextBlock x:Name="ArtFallbackIcon"
                                        Text="&#xE8D6;"
