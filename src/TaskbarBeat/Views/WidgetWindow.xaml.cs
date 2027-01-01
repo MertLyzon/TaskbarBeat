@@ -25,6 +25,7 @@ public partial class WidgetWindow : Window
     private static readonly SolidColorBrush GlassControlsDarkBorder = CreateFrozenBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush GlassControlsLightBg = CreateFrozenBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush GlassControlsLightBorder = CreateFrozenBrush(Color.FromArgb(0x1C, 0x00, 0x00, 0x00));
+    private static readonly LinearGradientBrush SharedVisualizerHoverMask = CreateVisualizerHoverMask();
 
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
@@ -44,6 +45,7 @@ public partial class WidgetWindow : Window
     private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
     private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
     private double _lastVisCanvasWidth = -1;
+    private double _lastProgressWidth = -1;
     private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
 
     private IntPtr _hwnd;
@@ -52,6 +54,13 @@ public partial class WidgetWindow : Window
     private WidgetPalette _currentPalette;
     private LinearGradientBrush? _cachedVisualizerBrush;
     private Color _cachedVisualizerAccent;
+    private LinearGradientBrush? _cachedTextHoverMask;
+    private double _cachedTextMaskTextW = -1;
+    private double _cachedTextMaskControlsW = -1;
+    private LinearGradientBrush? _cachedSolidCardHoverBrush;
+    private Color _cachedSolidCardHoverColor;
+    private RadialGradientBrush? _cachedAmbientWashBrush;
+    private string _cachedAmbientWashKey = string.Empty;
     private string? _cachedAccentTrackKey;
     private Color? _cachedAccentColor;
     private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
@@ -167,6 +176,21 @@ public partial class WidgetWindow : Window
         return brush;
     }
 
+    private static LinearGradientBrush CreateVisualizerHoverMask()
+    {
+        var visMask = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5)
+        };
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.55));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 0.78));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 1.0));
+        visMask.Freeze();
+        return visMask;
+    }
+
     private void SetHoverControlsVisible(bool visible, bool animate)
     {
         HoverControlsOverlay.IsHitTestVisible = visible;
@@ -195,32 +219,31 @@ public partial class WidgetWindow : Window
 
         double textW = TextColumnGrid.ActualWidth > 20 ? TextColumnGrid.ActualWidth : 170.0;
         double controlsW = HoverControlsOverlay.ActualWidth > 20 ? HoverControlsOverlay.ActualWidth : 82.0;
-        double fadeEnd = Math.Clamp((textW - controlsW) / textW, 0.06, 0.72);
-        double fadeStart = Math.Max(0.0, fadeEnd - 0.16);
 
-        var textMask = new LinearGradientBrush
+        if (_cachedTextHoverMask is null
+            || Math.Abs(textW - _cachedTextMaskTextW) > 0.5
+            || Math.Abs(controlsW - _cachedTextMaskControlsW) > 0.5)
         {
-            StartPoint = new Point(0, 0.5),
-            EndPoint = new Point(1, 0.5)
-        };
-        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
-        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), fadeStart));
-        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), fadeEnd));
-        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
-        textMask.Freeze();
-        TextColumnGrid.OpacityMask = textMask;
+            double fadeEnd = Math.Clamp((textW - controlsW) / textW, 0.06, 0.72);
+            double fadeStart = Math.Max(0.0, fadeEnd - 0.16);
 
-        var visMask = new LinearGradientBrush
-        {
-            StartPoint = new Point(0, 0.5),
-            EndPoint = new Point(1, 0.5)
-        };
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.55));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 0.78));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 1.0));
-        visMask.Freeze();
-        VisualizerCanvas.OpacityMask = visMask;
+            var textMask = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0.5),
+                EndPoint = new Point(1, 0.5)
+            };
+            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
+            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), fadeStart));
+            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), fadeEnd));
+            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
+            textMask.Freeze();
+            _cachedTextHoverMask = textMask;
+            _cachedTextMaskTextW = textW;
+            _cachedTextMaskControlsW = controlsW;
+        }
+
+        TextColumnGrid.OpacityMask = _cachedTextHoverMask;
+        VisualizerCanvas.OpacityMask = SharedVisualizerHoverMask;
     }
 
     private void TextColumnGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -254,17 +277,22 @@ public partial class WidgetWindow : Window
                 break;
 
             default:
-                var grad = new LinearGradientBrush
-                {
-                    StartPoint = new Point(0, 0.5),
-                    EndPoint = new Point(1, 0.5)
-                };
                 Color c = palette.HoverSurfaceBrush.Color;
-                grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0.0));
-                grad.GradientStops.Add(new GradientStop(c, 0.22));
-                grad.GradientStops.Add(new GradientStop(c, 1.0));
-                grad.Freeze();
-                HoverControlsOverlay.Background = grad;
+                if (_cachedSolidCardHoverBrush is null || _cachedSolidCardHoverColor != c)
+                {
+                    var grad = new LinearGradientBrush
+                    {
+                        StartPoint = new Point(0, 0.5),
+                        EndPoint = new Point(1, 0.5)
+                    };
+                    grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0.0));
+                    grad.GradientStops.Add(new GradientStop(c, 0.22));
+                    grad.GradientStops.Add(new GradientStop(c, 1.0));
+                    grad.Freeze();
+                    _cachedSolidCardHoverBrush = grad;
+                    _cachedSolidCardHoverColor = c;
+                }
+                HoverControlsOverlay.Background = _cachedSolidCardHoverBrush;
                 HoverControlsOverlay.BorderBrush = Brushes.Transparent;
                 HoverControlsOverlay.BorderThickness = new Thickness(0);
                 HoverControlsOverlay.CornerRadius = new CornerRadius(0, 7, 7, 0);
@@ -276,20 +304,26 @@ public partial class WidgetWindow : Window
 
     private void UpdateAmbientWash(AppSettings settings, bool isDark, Color accent, bool hovered)
     {
-        var wash = new RadialGradientBrush
-        {
-            GradientOrigin = new Point(0.08, 0.5),
-            Center = new Point(0.08, 0.5),
-            RadiusX = 0.55,
-            RadiusY = 1.2
-        };
         byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !hovered
             ? (byte)0x00
             : (isDark ? (byte)0x26 : (byte)0x1A);
-        wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
-        wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
-        wash.Freeze();
-        AmbientWash.Background = wash;
+        string washKey = $"{washAlpha}|{accent}";
+        if (!string.Equals(washKey, _cachedAmbientWashKey, StringComparison.Ordinal) || _cachedAmbientWashBrush is null)
+        {
+            var wash = new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.08, 0.5),
+                Center = new Point(0.08, 0.5),
+                RadiusX = 0.55,
+                RadiusY = 1.2
+            };
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
+            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
+            wash.Freeze();
+            _cachedAmbientWashBrush = wash;
+            _cachedAmbientWashKey = washKey;
+        }
+        AmbientWash.Background = _cachedAmbientWashBrush;
     }
 
     public void SetManuallyHidden(bool hidden)
@@ -745,7 +779,12 @@ public partial class WidgetWindow : Window
         double trackWidth = ProgressHost.ActualWidth;
         if (trackWidth > 0)
         {
-            ProgressFill.Width = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
+            double newWidth = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
+            if (Math.Abs(newWidth - _lastProgressWidth) >= 0.4)
+            {
+                _lastProgressWidth = newWidth;
+                ProgressFill.Width = newWidth;
+            }
         }
 
         if (settings.ShowLyricsOnTaskbar

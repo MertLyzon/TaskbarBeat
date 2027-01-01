@@ -43,6 +43,10 @@ public partial class FlyoutWindow : Window
     private string _lastAppliedPaletteKey = string.Empty;
     private string _lastBackdropKey = string.Empty;
     private string _lastSourcePillsKey = string.Empty;
+    private string _lastCoverKey = string.Empty;
+    private string _lastElapsedText = string.Empty;
+    private string _lastDurationText = string.Empty;
+    private string _lastLyricCurr = string.Empty;
     private bool _backdropDirty = true;
     private double _lastVisCanvasWidth = -1;
     private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
@@ -196,6 +200,9 @@ public partial class FlyoutWindow : Window
     internal Border SourceBadgeElement => SourceBadge;
     internal Border SourceSegmentElement => SourceSegmentBorder;
     internal Border CardBorderElement => CardBorder;
+    internal Button LyricsToggleButtonElement => LyricsToggleBtn;
+
+    internal void ToggleLyricsForTest() => LyricsToggle_Click(LyricsToggleBtn, new RoutedEventArgs());
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -451,6 +458,7 @@ public partial class FlyoutWindow : Window
             ApplyIconBtnTheme(SleepTimerBtn, palette);
             ApplyIconBtnTheme(CopyTrackBtn, palette);
             ApplyIconBtnTheme(LyricsToggleBtn, palette);
+            if (_showLyricsPanel) LyricsToggleBtn.Foreground = palette.AccentBrush;
             ApplyIconBtnTheme(FloatToggleBtn, palette);
             ApplyIconBtnTheme(SettingsBtn, palette);
             ApplyIconBtnTheme(SkipBackBtn, palette);
@@ -677,8 +685,15 @@ public partial class FlyoutWindow : Window
         FlyoutAlbumText.Text = _currentMedia.AlbumTitle;
         FlyoutAlbumText.Visibility = string.IsNullOrWhiteSpace(_currentMedia.AlbumTitle) ? Visibility.Collapsed : Visibility.Visible;
 
+        string coverKey = $"{_currentMedia.SourceAppId}|{_currentMedia.Title}|{_currentMedia.Artist}";
+        bool coverChanged = !string.Equals(coverKey, _lastCoverKey, StringComparison.Ordinal);
         CoverImage.Source = _currentMedia.Thumbnail;
         CoverFallbackIcon.Visibility = _currentMedia.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+        if (coverChanged && _currentMedia.Thumbnail is not null)
+        {
+            _lastCoverKey = coverKey;
+            CoverImage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.28, 1.0, TimeSpan.FromMilliseconds(180)));
+        }
 
         PlayPauseGlyph.Text = _currentMedia.IsPlaying ? "\uE769" : "\uE768";
         PlayPauseGlyph.Margin = _currentMedia.IsPlaying ? new Thickness(0) : new Thickness(2, 0, 0, 0);
@@ -922,9 +937,21 @@ public partial class FlyoutWindow : Window
             DateTimeOffset.UtcNow);
 
         var lw = LrcParser.GetWindowAt(_syncedLyrics, snap.Elapsed);
-        LyricPrevText.Text = lw.PreviousLine;
-        LyricCurrText.Text = string.IsNullOrWhiteSpace(lw.CurrentLine) ? "♪ ♪ ♪" : lw.CurrentLine;
-        LyricNextText.Text = lw.NextLine;
+        string curr = string.IsNullOrWhiteSpace(lw.CurrentLine) ? "♪ ♪ ♪" : lw.CurrentLine;
+        if (!string.Equals(LyricPrevText.Text, lw.PreviousLine, StringComparison.Ordinal))
+        {
+            LyricPrevText.Text = lw.PreviousLine;
+        }
+        if (!string.Equals(curr, _lastLyricCurr, StringComparison.Ordinal))
+        {
+            _lastLyricCurr = curr;
+            LyricCurrText.Text = curr;
+            LyricCurrText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(180)));
+        }
+        if (!string.Equals(LyricNextText.Text, lw.NextLine, StringComparison.Ordinal))
+        {
+            LyricNextText.Text = lw.NextLine;
+        }
     }
 
     private void LyricsToggle_Click(object sender, RoutedEventArgs e)
@@ -1018,11 +1045,20 @@ public partial class FlyoutWindow : Window
         SeekSlider.IsEnabled = _currentMedia.CanSeek;
         SkipBackBtn.IsEnabled = _currentMedia.CanSeek;
         SkipFwdBtn.IsEnabled = _currentMedia.CanSeek;
-        ElapsedText.Text = snapshot.ElapsedText;
-        DurationText.Text = snapshot.DurationText;
+
+        if (!string.Equals(_lastElapsedText, snapshot.ElapsedText, StringComparison.Ordinal))
+        {
+            _lastElapsedText = snapshot.ElapsedText;
+            ElapsedText.Text = snapshot.ElapsedText;
+        }
+        if (!string.Equals(_lastDurationText, snapshot.DurationText, StringComparison.Ordinal))
+        {
+            _lastDurationText = snapshot.DurationText;
+            DurationText.Text = snapshot.DurationText;
+        }
 
         SeekSlider.Value = snapshot.Progress;
-        UpdateLyricsView();
+        if (_showLyricsPanel) UpdateLyricsView();
     }
 
     private void CardBorder_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -1179,11 +1215,48 @@ public partial class FlyoutWindow : Window
         RefreshVolumeFromSystem();
     }
 
+    private void VolumePanel_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (VolumePanel.Visibility != Visibility.Visible) return;
+        e.Handled = true;
+        AdjustVolumeByStep(e.Delta > 0 ? 4 : -4);
+    }
+
+    private void AdjustVolumeByStep(int delta)
+    {
+        int next = Math.Clamp((int)Math.Round(VolumeSlider.Value) + delta, 0, 100);
+        if (Math.Abs(VolumeSlider.Value - next) < 0.5) return;
+
+        _updatingVolumeProgrammatically = true;
+        VolumeSlider.Value = next;
+        _updatingVolumeProgrammatically = false;
+
+        if (_controlAppVolume && _currentMedia.HasSession)
+        {
+            if (!_volumeService.SetAppVolumePercent(_currentMedia.SourceAppId, next))
+            {
+                _volumeService.SetVolumePercent(next);
+            }
+        }
+        else
+        {
+            _volumeService.SetVolumePercent(next);
+        }
+
+        VolumePercentText.Text = $"{next}%";
+        VolumeGlyph.Text = next == 0 ? "\uE74F" : (next < 40 ? "\uE993" : "\uE767");
+    }
+
     private async void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape && !_isFloatingMode)
         {
             HideFlyout();
+        }
+        else if (e.Key == Key.Space && _currentMedia.CanPlayPause)
+        {
+            e.Handled = true;
+            await _mediaService.TogglePlayPauseAsync();
         }
         else if (e.Key == Key.Left && _currentMedia.CanSeek && _currentMedia.HasValidTimeline)
         {
@@ -1194,6 +1267,21 @@ public partial class FlyoutWindow : Window
         {
             e.Handled = true;
             await _mediaService.SkipRelativeAsync(TimeSpan.FromSeconds(5));
+        }
+        else if (e.Key == Key.Up && VolumePanel.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            AdjustVolumeByStep(5);
+        }
+        else if (e.Key == Key.Down && VolumePanel.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            AdjustVolumeByStep(-5);
+        }
+        else if (e.Key == Key.M && VolumePanel.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            MuteBtn_Click(MuteBtn, new RoutedEventArgs());
         }
     }
 

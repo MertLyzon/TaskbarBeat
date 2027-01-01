@@ -16,6 +16,9 @@ public sealed class SettingsService
     };
 
     private readonly string _settingsFilePath;
+    private readonly object _flushLock = new();
+    private System.Threading.Timer? _deferredWriteTimer;
+    private bool _hasPendingDiskWrite;
 
     public AppSettings Current { get; private set; }
     public event EventHandler<AppSettings>? SettingsChanged;
@@ -39,9 +42,69 @@ public sealed class SettingsService
 
     public void Save(AppSettings settings)
     {
+        bool startChanged = Current.StartWithWindows != settings.StartWithWindows;
         settings.Clamp();
         Current = settings.Clone();
 
+        lock (_flushLock)
+        {
+            _deferredWriteTimer?.Dispose();
+            _deferredWriteTimer = null;
+            _hasPendingDiskWrite = false;
+        }
+
+        WriteCurrentToDisk();
+
+        if (startChanged && _settingsFilePath == GetDefaultSettingsPath())
+        {
+            ApplyStartWithWindows(Current.StartWithWindows);
+        }
+
+        SettingsChanged?.Invoke(this, Current.Clone());
+    }
+
+    public void SaveLive(AppSettings settings)
+    {
+        bool startChanged = Current.StartWithWindows != settings.StartWithWindows;
+        settings.Clamp();
+        Current = settings.Clone();
+
+        if (startChanged && _settingsFilePath == GetDefaultSettingsPath())
+        {
+            ApplyStartWithWindows(Current.StartWithWindows);
+        }
+
+        lock (_flushLock)
+        {
+            _hasPendingDiskWrite = true;
+            if (_deferredWriteTimer is null)
+            {
+                _deferredWriteTimer = new System.Threading.Timer(_ => FlushPendingSave(), null, 250, Timeout.Infinite);
+            }
+            else
+            {
+                _deferredWriteTimer.Change(250, Timeout.Infinite);
+            }
+        }
+
+        SettingsChanged?.Invoke(this, Current.Clone());
+    }
+
+    public void FlushPendingSave()
+    {
+        lock (_flushLock)
+        {
+            if (!_hasPendingDiskWrite) return;
+            _hasPendingDiskWrite = false;
+            _deferredWriteTimer?.Dispose();
+            _deferredWriteTimer = null;
+        }
+
+        WriteCurrentToDisk();
+    }
+
+    private void WriteCurrentToDisk()
+    {
         string? directory = Path.GetDirectoryName(_settingsFilePath);
         if (!string.IsNullOrEmpty(directory))
         {
@@ -50,13 +113,6 @@ public sealed class SettingsService
 
         string json = JsonSerializer.Serialize(Current, JsonOptions);
         File.WriteAllText(_settingsFilePath, json);
-
-        if (_settingsFilePath == GetDefaultSettingsPath())
-        {
-            ApplyStartWithWindows(Current.StartWithWindows);
-        }
-
-        SettingsChanged?.Invoke(this, Current.Clone());
     }
 
     public void Update(Action<AppSettings> mutator)

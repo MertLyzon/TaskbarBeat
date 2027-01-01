@@ -1903,4 +1903,149 @@ public sealed class CoreLogicTests
             expected,
             TaskbarTracker.ShouldSuppressBehindTaskbar(isAboveTaskbar, isShellOverlayForeground, consecutiveBelowCount));
     }
+
+    [Fact]
+    public void FluentMenuItem_SubmenuHeader_HasPopupPartForSubmenus()
+    {
+        RunOnSta(() =>
+        {
+            var style = Assert.IsType<Style>(Application.Current!.TryFindResource("FluentMenuItem"));
+            var parent = new System.Windows.Controls.MenuItem { Header = "Sleep Timer", Style = style };
+            parent.Items.Add(new System.Windows.Controls.MenuItem { Header = "15 min", Style = style });
+            var menu = new System.Windows.Controls.ContextMenu();
+            menu.Items.Add(parent);
+            parent.ApplyTemplate();
+
+            var popup = parent.Template.FindName("PART_Popup", parent) as System.Windows.Controls.Primitives.Popup;
+            Assert.NotNull(popup);
+        });
+    }
+
+    [Fact]
+    public void FlyoutWindow_LyricsToggle_PreservesAccentColorAcrossPaletteReapply()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LyricsAccent_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false
+                };
+
+                var p1 = WidgetPalette.Create(isDark: true, Color.FromRgb(0x1D, 0xB9, 0x54));
+                var p2 = WidgetPalette.Create(isDark: true, Color.FromRgb(0x00, 0x78, 0xD4));
+                flyout.ApplyPalette(p1);
+                flyout.ToggleLyricsForTest();
+                Assert.Equal(p1.AccentBrush, flyout.LyricsToggleButtonElement.Foreground);
+
+                // Reapplying a new accent palette must keep the active lyrics button highlighted
+                flyout.ApplyPalette(p2);
+                Assert.Equal(p2.AccentBrush, flyout.LyricsToggleButtonElement.Foreground);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsService_SaveLiveAndFlush_UpdatesImmediatelyAndPersistsOnFlush()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_SaveLive_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            var svc = new SettingsService(filePath);
+            int changedCount = 0;
+            svc.SettingsChanged += (_, _) => changedCount++;
+
+            for (int w = 200; w <= 300; w += 25)
+            {
+                var copy = svc.Current.Clone();
+                copy.WidgetWidth = w;
+                svc.SaveLive(copy);
+            }
+
+            Assert.Equal(5, changedCount);
+            Assert.Equal(300, svc.Current.WidgetWidth);
+
+            svc.FlushPendingSave();
+
+            var reloaded = new SettingsService(filePath);
+            Assert.Equal(300, reloaded.Current.WidgetWidth);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_RepeatedHoverToggles_ReuseFrozenHoverMask()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_MaskCache_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                var firstMask = widget.TextColumnElement.OpacityMask;
+                Assert.NotNull(firstMask);
+                Assert.True(firstMask!.IsFrozen);
+
+                widget.SetHoverStateForTest(hovered: false, hasActiveMedia: true);
+                Assert.Null(widget.TextColumnElement.OpacityMask);
+
+                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                Assert.Same(firstMask, widget.TextColumnElement.OpacityMask);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

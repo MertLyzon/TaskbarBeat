@@ -23,7 +23,7 @@
                             ResizeBorderThickness="0" />
     </shell:WindowChrome.WindowChrome>
 
-    <Border x:Name="CardRoot" Padding="14,0">
+    <Border x:Name="CardRoot" BorderThickness="1" BorderBrush="{DynamicResource FluentElevationBorder}" Padding="14,0">
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />

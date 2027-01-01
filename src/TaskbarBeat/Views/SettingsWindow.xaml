@@ -10,6 +10,7 @@
         UseLayoutRounding="True"
         Background="Transparent"
         Foreground="{DynamicResource FluentTextPrimary}"
+        KeyDown="Window_KeyDown"
         FontFamily="{DynamicResource UiFont}">
 
     <Grid x:Name="RootGrid">
@@ -101,8 +102,11 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="24,20,24,18">
+            <ScrollViewer x:Name="ContentScrollViewer" Grid.Row="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="PageHostPanel" Margin="24,20,24,18">
+                    <StackPanel.RenderTransform>
+                        <TranslateTransform x:Name="PageSlideTransform" Y="0" />
+                    </StackPanel.RenderTransform>
 
                     <!-- PAGE 1: GENERAL -->
                     <StackPanel x:Name="PageGeneral" Visibility="Visible">
@@ -130,9 +134,18 @@
                                 </Grid>
 
                                 <Grid Margin="0,0,0,12">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblAccentPreset" Text="Özel vurgu rengi" VerticalAlignment="Center" FontSize="12.5" />
-                                    <ComboBox x:Name="AccentPresetCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                                    <Border x:Name="AccentSwatchDot"
+                                            Grid.Column="1"
+                                            Width="16"
+                                            Height="16"
+                                            CornerRadius="8"
+                                            Margin="0,0,10,0"
+                                            VerticalAlignment="Center"
+                                            BorderBrush="{DynamicResource FluentBorder}"
+                                            BorderThickness="1" />
+                                    <ComboBox x:Name="AccentPresetCombo" Grid.Column="2" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
                                 <CheckBox x:Name="ChkAutoStart" Style="{StaticResource FluentToggleSwitch}" Content="Windows açıldığında otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />

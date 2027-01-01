@@ -384,26 +384,62 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="MenuBd"
-                            Background="Transparent"
-                            CornerRadius="5"
-                            Margin="4,1"
-                            Padding="{TemplateBinding Padding}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{TemplateBinding InputGestureText}"
-                                       Foreground="{DynamicResource FluentTextSecondary}"
-                                       FontSize="11"
-                                       Margin="16,0,0,0"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
+                    <Grid>
+                        <Border x:Name="MenuBd"
+                                Background="Transparent"
+                                CornerRadius="5"
+                                Margin="4,1"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                                <TextBlock x:Name="GestureText"
+                                           Grid.Column="1"
+                                           Text="{TemplateBinding InputGestureText}"
+                                           Foreground="{DynamicResource FluentTextSecondary}"
+                                           FontSize="11"
+                                           Margin="16,0,0,0"
+                                           VerticalAlignment="Center" />
+                                <TextBlock x:Name="SubmenuArrow"
+                                           Grid.Column="1"
+                                           Text="&#xE76C;"
+                                           FontFamily="{DynamicResource IconFont}"
+                                           FontSize="9"
+                                           Foreground="{DynamicResource FluentTextSecondary}"
+                                           Margin="14,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup"
+                               AllowsTransparency="True"
+                               Placement="Right"
+                               HorizontalOffset="-2"
+                               VerticalOffset="-4"
+                               IsOpen="{TemplateBinding IsSubmenuOpen}"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border Margin="6"
+                                    CornerRadius="9"
+                                    Background="{DynamicResource FluentPopupBg}"
+                                    BorderBrush="{DynamicResource FluentElevationBorder}"
+                                    BorderThickness="1"
+                                    Padding="0,4">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.34" Color="#000000" />
+                                </Border.Effect>
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="GestureText" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="MenuBd" Property="Background" Value="{DynamicResource FluentControlHover}" />
                         </Trigger>

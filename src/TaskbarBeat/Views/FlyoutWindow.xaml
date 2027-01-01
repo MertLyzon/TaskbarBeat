@@ -381,15 +381,20 @@
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="Circle"
                                         Background="{TemplateBinding Background}"
-                                        CornerRadius="23">
+                                        CornerRadius="23"
+                                        RenderTransformOrigin="0.5,0.5">
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
                                 <ControlTemplate.Triggers>
                                     <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Circle" Property="Opacity" Value="0.88" />
+                                        <Setter TargetName="Circle" Property="Opacity" Value="0.92" />
+                                        <Setter TargetName="Circle" Property="RenderTransform">
+                                            <Setter.Value>
+                                                <ScaleTransform ScaleX="1.04" ScaleY="1.04" />
+                                            </Setter.Value>
+                                        </Setter>
                                     </Trigger>
                                     <Trigger Property="IsPressed" Value="True">
-                                        <Setter TargetName="Circle" Property="RenderTransformOrigin" Value="0.5,0.5" />
                                         <Setter TargetName="Circle" Property="RenderTransform">
                                             <Setter.Value>
                                                 <ScaleTransform ScaleX="0.94" ScaleY="0.94" />
@@ -428,7 +433,7 @@
                 </StackPanel>
 
                 <!-- Volume Row (Per-App / Master toggle pill) -->
-                <Grid x:Name="VolumePanel" Margin="2,4,2,0">
+                <Grid x:Name="VolumePanel" Margin="2,4,2,0" Background="Transparent" MouseWheel="VolumePanel_MouseWheel">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />

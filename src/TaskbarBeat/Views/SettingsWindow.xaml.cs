@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
@@ -12,6 +14,8 @@ namespace TaskbarBeat.Views;
 
 public partial class SettingsWindow : Window
 {
+    private static readonly SolidColorBrush FallbackDarkBgBrush = CreateFrozenBrush(Color.FromRgb(0x18, 0x18, 0x1B));
+    private static readonly SolidColorBrush FallbackLightBgBrush = CreateFrozenBrush(Color.FromRgb(0xF3, 0xF3, 0xF7));
     private static readonly int[] HideDelayValues = [0, 3, 5, 15, 30];
     private static readonly string[] DefaultFilterApps = ["Chrome", "Microsoft Edge", "Firefox", "Brave", "Opera", "Spotify", "Apple Music", "VLC", "Media Player"];
 
@@ -47,6 +51,7 @@ public partial class SettingsWindow : Window
 
         Closed += (_, _) =>
         {
+            _settingsService.FlushPendingSave();
             if (_ownsTracker)
             {
                 _taskbarTracker.Dispose();
@@ -64,12 +69,19 @@ public partial class SettingsWindow : Window
         LoadValues(_settingsService.Current);
     }
 
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     public void ApplyTheme(WidgetPalette palette)
     {
         _pendingPalette = palette;
         ApplyBackdrop(palette);
 
-        TipCard.Background = new SolidColorBrush(Color.FromArgb(
+        TipCard.Background = CreateFrozenBrush(Color.FromArgb(
             palette.IsDark ? (byte)0x26 : (byte)0x18,
             palette.AccentColor.R,
             palette.AccentColor.G,
@@ -98,9 +110,7 @@ public partial class SettingsWindow : Window
         bool hasMica = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Mica, palette.IsDark);
         RootGrid.Background = hasMica
             ? Brushes.Transparent
-            : (palette.IsDark
-                ? new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B))
-                : new SolidColorBrush(Color.FromRgb(0xF3, 0xF3, 0xF7)));
+            : (palette.IsDark ? FallbackDarkBgBrush : FallbackLightBgBrush);
     }
 
     private void LoadValues(AppSettings s)
@@ -453,7 +463,16 @@ public partial class SettingsWindow : Window
         WidgetStyleCombo.IsEnabled = !floating;
         WidgetLayoutCombo.IsEnabled = !floating;
         AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
+        UpdateAccentSwatch(s);
         UpdateSafeZoneStatus(s);
+    }
+
+    private void UpdateAccentSwatch(AppSettings s)
+    {
+        if (AccentSwatchDot is null) return;
+        Color swatchColor = ThemeService.ParseHexOrDefault(s.CustomAccentHex, isDark: true);
+        AccentSwatchDot.Background = CreateFrozenBrush(swatchColor);
+        AccentSwatchDot.Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.4;
     }
 
     private void UpdateSafeZoneStatus(AppSettings s)
@@ -534,13 +553,30 @@ public partial class SettingsWindow : Window
         PageVisualizer.Visibility = NavVisualizer.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageNotifications.Visibility = NavNotifications.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PageApps.Visibility = NavApps.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+        ContentScrollViewer?.ScrollToTop();
+        if (PageHostPanel is not null && PageSlideTransform is not null && IsLoaded)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            PageHostPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.45, 1.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+            PageSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(6.0, 0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        }
+    }
+
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
     }
 
     private void AnySlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_loading) return;
         UpdateSliderReadouts();
-        SaveCurrentFromUi();
+        SaveCurrentFromUi(liveDebounce: true);
     }
 
     private void AnySetting_Changed(object sender, RoutedEventArgs e)
@@ -574,7 +610,7 @@ public partial class SettingsWindow : Window
         return string.Empty;
     }
 
-    private void SaveCurrentFromUi()
+    private void SaveCurrentFromUi(bool liveDebounce = false)
     {
         int delayIdx = Math.Clamp(HideDelayCombo.SelectedIndex, 0, HideDelayValues.Length - 1);
 
@@ -662,7 +698,14 @@ public partial class SettingsWindow : Window
         updated.StartWithWindows = ChkAutoStart.IsChecked == true;
 
         UpdateControlAvailability(updated);
-        _settingsService.Save(updated);
+        if (liveDebounce)
+        {
+            _settingsService.SaveLive(updated);
+        }
+        else
+        {
+            _settingsService.Save(updated);
+        }
     }
 
     private void PreviewLockBtn_Click(object sender, RoutedEventArgs e) => _previewLockKeys?.Invoke();

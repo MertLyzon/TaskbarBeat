@@ -570,6 +570,7 @@ public partial class App : Application
     private void ExitApplication()
     {
         LoggerService.Info("TaskbarBeat exiting cleanly.");
+        try { _settingsService?.FlushPendingSave(); } catch { }
         try { _lockKeysWindow?.Close(); } catch { }
         try { _volumeOsdWindow?.Close(); } catch { }
         try { _flyoutWindow?.Close(); } catch { }
