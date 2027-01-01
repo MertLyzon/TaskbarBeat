@@ -2351,4 +2351,292 @@ public sealed class CoreLogicTests
         Assert.True(leftSolved.UsedFallbackSide);
         Assert.True(leftSolved.LeftPx + leftSolved.WidthPx <= 4480 - 116);
     }
+
+    private static Rect GetElementBoundsInRoot(FrameworkElement element, FrameworkElement root)
+        => element.TransformToAncestor(root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+
+    [Fact]
+    public void WidgetWindow_ArtOnly_IsPixelCenteredAcrossAllStylesThemesProgressAndControls()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ArtCenter_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                var activeTrack = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    Title = "Centered Cover Test",
+                    Artist = "TaskbarBeat",
+                    IsPlaying = true,
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.FromMinutes(3),
+                    Position = TimeSpan.FromSeconds(45),
+                    LastUpdatedTime = DateTimeOffset.UtcNow
+                };
+
+                var zone = new TaskbarZoneSnapshot(
+                    TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+                    StartRect: new PixelRect(948, 1392, 993, 1440),
+                    TaskListRect: new PixelRect(993, 1392, 1437, 1440),
+                    TrayNotifyRect: new PixelRect(2238, 1392, 2560, 1440),
+                    DpiScale: 1.0,
+                    IsSecondary: false);
+
+                foreach (var style in Enum.GetValues<TaskbarWidgetStyle>())
+                {
+                    foreach (var themePref in new[] { ThemePreference.Dark, ThemePreference.Light })
+                    {
+                        foreach (bool showProgress in new[] { false, true })
+                        {
+                            foreach (var ctrlMode in Enum.GetValues<ControlDisplayMode>())
+                            {
+                                settings.Update(s =>
+                                {
+                                    s.WidgetStyle = style;
+                                    s.Theme = themePref;
+                                    s.WidgetLayout = WidgetLayoutStyle.ArtOnly;
+                                    s.ShowProgressBar = showProgress;
+                                    s.ControlMode = ctrlMode;
+                                    s.EnableVisualizer = true;
+                                });
+
+                                var solved = TaskbarLayoutSolver.Solve(zone, settings.Current);
+                                widget.Width = solved.WidthPx;
+                                widget.Height = solved.HeightPx;
+                                widget.ApplyMediaForTest(activeTrack);
+                                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                                widget.UpdateLayout();
+
+                                double rootW = widget.RootBorderElement.ActualWidth;
+                                double rootH = widget.RootBorderElement.ActualHeight;
+                                var artBounds = GetElementBoundsInRoot(widget.ArtContainerElement, widget.RootBorderElement);
+
+                                double artCenterX = artBounds.Left + (artBounds.Width / 2.0);
+                                double artCenterY = artBounds.Top + (artBounds.Height / 2.0);
+                                double expectedCenterX = rootW / 2.0;
+                                double expectedCenterY = rootH / 2.0;
+
+                                Assert.True(
+                                    Math.Abs(artCenterX - expectedCenterX) <= 1.0,
+                                    $"ArtOnly X center off for {style}/{themePref}/prog={showProgress}/{ctrlMode}: artCenterX={artCenterX:F2}, rootCenterX={expectedCenterX:F2}, bounds={artBounds}");
+                                Assert.True(
+                                    Math.Abs(artCenterY - expectedCenterY) <= 1.0,
+                                    $"ArtOnly Y center off for {style}/{themePref}/prog={showProgress}/{ctrlMode}: artCenterY={artCenterY:F2}, rootCenterY={expectedCenterY:F2}, bounds={artBounds}");
+
+                                Assert.True(artBounds.Left >= 1.0 && artBounds.Top >= 1.0, $"ArtOnly clipped top-left: {artBounds}");
+                                Assert.True(artBounds.Right <= rootW - 1.0 && artBounds.Bottom <= rootH - 1.0, $"ArtOnly clipped bottom-right: {artBounds} vs {rootW}x{rootH}");
+
+                                Assert.Equal(0.0, widget.HoverOverlayElement.Opacity, precision: 2);
+                                Assert.False(widget.HoverOverlayElement.IsHitTestVisible);
+                                Assert.Equal(Visibility.Collapsed, widget.VisualizerCanvasElement.Visibility);
+                                Assert.Equal(Visibility.Collapsed, widget.AlwaysControlsElement.Visibility);
+                            }
+                        }
+                    }
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_StandardAndCompact_NoOverlapAndStableVerticalCenterWithProgressBar()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LayoutBounds_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                var activeTrack = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    Title = "Very Long Track Title For Layout Overflow Verification",
+                    Artist = "Artist Name",
+                    IsPlaying = true,
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.FromMinutes(4),
+                    Position = TimeSpan.FromMinutes(1),
+                    LastUpdatedTime = DateTimeOffset.UtcNow
+                };
+
+                foreach (var layout in new[] { WidgetLayoutStyle.Standard, WidgetLayoutStyle.CompactSingleLine })
+                {
+                    foreach (double width in new[] { 180.0, 248.0, 340.0 })
+                    {
+                        foreach (var ctrlMode in Enum.GetValues<ControlDisplayMode>())
+                        {
+                            settings.Update(s =>
+                            {
+                                s.WidgetLayout = layout;
+                                s.WidgetWidth = width;
+                                s.ControlMode = ctrlMode;
+                                s.ShowProgressBar = false;
+                            });
+                            widget.Width = width;
+                            widget.Height = 40;
+                            widget.ApplyMediaForTest(activeTrack);
+                            widget.UpdateLayout();
+
+                            var artNoProg = GetElementBoundsInRoot(widget.ArtContainerElement, widget.RootBorderElement);
+                            var textBounds = GetElementBoundsInRoot(widget.TextColumnElement, widget.RootBorderElement);
+                            Assert.True(
+                                artNoProg.Right <= textBounds.Left + 0.5,
+                                $"Art overlaps text for {layout}/{width}/{ctrlMode}: art={artNoProg}, text={textBounds}");
+
+                            if (ctrlMode == ControlDisplayMode.AlwaysVisible)
+                            {
+                                var ctrlBounds = GetElementBoundsInRoot(widget.AlwaysControlsElement, widget.RootBorderElement);
+                                Assert.True(
+                                    textBounds.Right <= ctrlBounds.Left + 0.5,
+                                    $"Text overlaps AlwaysVisible controls for {layout}/{width}: text={textBounds}, ctrl={ctrlBounds}");
+                                Assert.True(
+                                    ctrlBounds.Right <= widget.RootBorderElement.ActualWidth + 0.5,
+                                    $"Controls clipped for {layout}/{width}: ctrl={ctrlBounds}, rootW={widget.RootBorderElement.ActualWidth}");
+                            }
+
+                            settings.Update(s => s.ShowProgressBar = true);
+                            widget.ApplyMediaForTest(activeTrack);
+                            widget.UpdateLayout();
+
+                            var artWithProg = GetElementBoundsInRoot(widget.ArtContainerElement, widget.RootBorderElement);
+                            Assert.True(
+                                Math.Abs(artWithProg.Top - artNoProg.Top) <= 0.5,
+                                $"ProgressBar shifted ArtContainer vertically for {layout}/{width}/{ctrlMode}: before={artNoProg.Top:F2}, after={artWithProg.Top:F2}");
+                        }
+                    }
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_LiveLayoutTransitions_StandardToArtOnlyAndBack_CleanlyResetsGeometry()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LayoutSwitch_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                var track = MediaSessionInfo.Empty with { HasSession = true, Title = "Switch Track", Artist = "Artist", IsPlaying = true };
+
+                // 1. Standard 248px
+                settings.Update(s => { s.WidgetLayout = WidgetLayoutStyle.Standard; s.WidgetWidth = 248; });
+                widget.Width = 248; widget.Height = 40;
+                widget.ApplyMediaForTest(track);
+                widget.UpdateLayout();
+                Assert.Equal(Visibility.Visible, widget.TextColumnElement.Visibility);
+                Assert.Equal(HorizontalAlignment.Left, widget.ArtContainerElement.HorizontalAlignment);
+
+                // 2. ArtOnly 42px
+                settings.Update(s => s.WidgetLayout = WidgetLayoutStyle.ArtOnly);
+                widget.Width = 42; widget.Height = 40;
+                widget.ApplyMediaForTest(track);
+                widget.UpdateLayout();
+                Assert.Equal(Visibility.Collapsed, widget.TextColumnElement.Visibility);
+                var artBounds = GetElementBoundsInRoot(widget.ArtContainerElement, widget.RootBorderElement);
+                Assert.True(Math.Abs((artBounds.Left + artBounds.Width / 2.0) - (widget.RootBorderElement.ActualWidth / 2.0)) <= 1.0);
+
+                // 3. CompactSingleLine 220px
+                settings.Update(s => { s.WidgetLayout = WidgetLayoutStyle.CompactSingleLine; s.WidgetWidth = 220; });
+                widget.Width = 220; widget.Height = 40;
+                widget.ApplyMediaForTest(track);
+                widget.UpdateLayout();
+                Assert.Equal(Visibility.Visible, widget.TextColumnElement.Visibility);
+                Assert.Equal(HorizontalAlignment.Left, widget.ArtContainerElement.HorizontalAlignment);
+                Assert.Equal(1, System.Windows.Controls.Grid.GetColumnSpan(widget.ArtContainerElement));
+
+                // 4. Back to Standard 248px
+                settings.Update(s => { s.WidgetLayout = WidgetLayoutStyle.Standard; s.WidgetWidth = 248; });
+                widget.Width = 248; widget.Height = 40;
+                widget.ApplyMediaForTest(track);
+                widget.UpdateLayout();
+                Assert.Equal(Visibility.Visible, widget.TextColumnElement.Visibility);
+                Assert.Equal(HorizontalAlignment.Left, widget.ArtContainerElement.HorizontalAlignment);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

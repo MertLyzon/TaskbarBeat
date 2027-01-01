@@ -84,6 +84,7 @@ public partial class WidgetWindow : Window
     private string _lastPaletteKey = string.Empty;
     private string _lastThumbnailKey = string.Empty;
     private WidgetLayoutStyle? _effectiveLayoutOverride;
+    private WidgetLayoutStyle? _layoutOverrideSource;
     private Storyboard? _eqStoryboard;
     private Storyboard? _titleMarquee;
     private Storyboard? _artistMarquee;
@@ -155,11 +156,18 @@ public partial class WidgetWindow : Window
     internal Grid TextColumnElement => TextColumnGrid;
     internal Grid MainContentElement => MainContentGrid;
     internal Grid ArtContainerElement => ArtContainer;
+    internal StackPanel AlwaysControlsElement => AlwaysControlsPanel;
+    internal Grid ProgressHostElement => ProgressHost;
     internal Canvas VisualizerCanvasElement => VisualizerCanvas;
     internal string? BoundMonitorDevice => _boundMonitorDevice;
 
     private AppSettings GetEffectiveSettings()
         => _settingsService.Current.ResolveForMonitor(_boundMonitorDevice ?? _lastOwnPlacement.DeviceName);
+
+    private WidgetLayoutStyle GetActiveLayout(AppSettings effective)
+        => (_effectiveLayoutOverride.HasValue && _layoutOverrideSource == effective.WidgetLayout)
+            ? _effectiveLayoutOverride.Value
+            : effective.WidgetLayout;
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -327,18 +335,20 @@ public partial class WidgetWindow : Window
 
     private void UpdateAmbientWash(AppSettings settings, bool isDark, Color accent, bool hovered)
     {
+        bool isArtOnly = GetActiveLayout(settings) == WidgetLayoutStyle.ArtOnly;
         byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !hovered
             ? (byte)0x00
             : (isDark ? (byte)0x26 : (byte)0x1A);
-        string washKey = $"{washAlpha}|{accent}";
+        string washKey = $"{washAlpha}|{accent}|{(isArtOnly ? 'A' : 'W')}";
         if (!string.Equals(washKey, _cachedAmbientWashKey, StringComparison.Ordinal) || _cachedAmbientWashBrush is null)
         {
+            var center = isArtOnly ? new Point(0.5, 0.5) : new Point(0.08, 0.5);
             var wash = new RadialGradientBrush
             {
-                GradientOrigin = new Point(0.08, 0.5),
-                Center = new Point(0.08, 0.5),
-                RadiusX = 0.55,
-                RadiusY = 1.2
+                GradientOrigin = center,
+                Center = center,
+                RadiusX = isArtOnly ? 0.72 : 0.55,
+                RadiusY = isArtOnly ? 0.72 : 1.2
             };
             wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
             wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
@@ -437,6 +447,8 @@ public partial class WidgetWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
+            _effectiveLayoutOverride = null;
+            _layoutOverrideSource = null;
             _lastMarqueeKey = string.Empty;
             ApplyPaletteAndControls();
             UpdateMediaUi(_currentMedia);
@@ -461,7 +473,7 @@ public partial class WidgetWindow : Window
 
         ApplyPaletteAndControls();
 
-        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+        WidgetLayoutStyle activeLayout = GetActiveLayout(settings);
         ApplyLayoutChrome(activeLayout);
 
         if (!info.HasSession || !info.HasTitle)
@@ -565,7 +577,7 @@ public partial class WidgetWindow : Window
         SyncVisualizerTimer();
         UpdateProgressBar();
 
-        string key = $"{TitleText.Text}|{ArtistText.Text}|{settings.WidgetWidth}|{settings.ControlMode}|{settings.ScrollLongText}";
+        string key = $"{activeLayout}|{TitleText.Text}|{ArtistText.Text}|{settings.WidgetWidth}|{settings.ControlMode}|{settings.ScrollLongText}";
         if (!string.Equals(key, _lastMarqueeKey, StringComparison.Ordinal))
         {
             _lastMarqueeKey = key;
@@ -575,8 +587,10 @@ public partial class WidgetWindow : Window
 
     private void SyncVisualizerTimer()
     {
-        var settings = _settingsService.Current;
+        var settings = GetEffectiveSettings();
+        bool isArtOnly = GetActiveLayout(settings) == WidgetLayoutStyle.ArtOnly;
         bool shouldRun = settings.EnableVisualizer
+                         && !isArtOnly
                          && _currentMedia.HasSession
                          && _currentMedia.IsPlaying
                          && _shouldBeVisible;
@@ -668,34 +682,40 @@ public partial class WidgetWindow : Window
     {
         if (activeLayout == WidgetLayoutStyle.ArtOnly)
         {
+            Grid.SetColumnSpan(ArtContainer, 3);
             MainContentGrid.Margin = new Thickness(0);
             ArtContainer.Margin = new Thickness(0);
             ArtContainer.HorizontalAlignment = HorizontalAlignment.Center;
-            ArtContainer.Width = 30;
-            ArtContainer.Height = 30;
+            ArtContainer.VerticalAlignment = VerticalAlignment.Center;
+            ArtContainer.Width = 28;
+            ArtContainer.Height = 28;
             TextColumnGrid.Visibility = Visibility.Collapsed;
             AlwaysControlsPanel.Visibility = Visibility.Collapsed;
-            ProgressHost.Margin = new Thickness(6, 0, 6, 1.5);
+            ProgressHost.Margin = new Thickness(7, 0, 7, 1);
             return;
         }
 
+        Grid.SetColumnSpan(ArtContainer, 1);
         MainContentGrid.Margin = new Thickness(5, 0, 6, 0);
         ArtContainer.Margin = new Thickness(0, 0, 8, 0);
         ArtContainer.HorizontalAlignment = HorizontalAlignment.Left;
-        ArtContainer.Width = 29;
-        ArtContainer.Height = 29;
+        ArtContainer.VerticalAlignment = VerticalAlignment.Center;
+        ArtContainer.Width = 28;
+        ArtContainer.Height = 28;
         TextColumnGrid.Visibility = Visibility.Visible;
         ProgressHost.Margin = new Thickness(6, 0, 6, 1);
 
         if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
         {
-            TitleClip.Height = 18;
+            TitleClip.Height = 17;
             TitleText.FontSize = 12;
+            Canvas.SetTop(TitleText, 0.5);
         }
         else
         {
             TitleClip.Height = 16;
             TitleText.FontSize = 11.5;
+            Canvas.SetTop(TitleText, 0.0);
         }
     }
 
@@ -720,7 +740,8 @@ public partial class WidgetWindow : Window
             ref _cachedAccentTrackKey,
             ref _cachedAccentColor);
 
-        string paletteKey = $"{(isDark ? 'D' : 'L')}|{accent}|{settings.WidgetStyle}|{_isHovered}";
+        WidgetLayoutStyle activeLayout = GetActiveLayout(settings);
+        string paletteKey = $"{(isDark ? 'D' : 'L')}|{accent}|{settings.WidgetStyle}|{_isHovered}|{(activeLayout == WidgetLayoutStyle.ArtOnly ? 'A' : 'W')}";
         if (!string.Equals(paletteKey, _lastPaletteKey, StringComparison.Ordinal))
         {
             _lastPaletteKey = paletteKey;
@@ -754,14 +775,14 @@ public partial class WidgetWindow : Window
             ApplyButtonTheme(AlwaysNextBtn);
         }
 
-        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+        WidgetLayoutStyle activeLayoutForControls = activeLayout;
         bool showAlways = settings.ControlMode == ControlDisplayMode.AlwaysVisible
-                          && activeLayout != WidgetLayoutStyle.ArtOnly
+                          && activeLayoutForControls != WidgetLayoutStyle.ArtOnly
                           && _currentMedia.HasSession;
         AlwaysControlsPanel.Visibility = showAlways ? Visibility.Visible : Visibility.Collapsed;
 
         bool canShowHover = settings.ControlMode == ControlDisplayMode.OnHover
-                            && activeLayout != WidgetLayoutStyle.ArtOnly
+                            && activeLayoutForControls != WidgetLayoutStyle.ArtOnly
                             && (_currentMedia.HasSession || _settingsPreviewActive);
 
         if (!canShowHover)
@@ -897,9 +918,10 @@ public partial class WidgetWindow : Window
         var settings = globalSettings.ResolveForMonitor(_boundMonitorDevice ?? placement.DeviceName);
         bool monitorEnabled = globalSettings.IsMonitorEnabled(_boundMonitorDevice ?? placement.DeviceName);
 
-        if (_effectiveLayoutOverride != placement.EffectiveLayout)
+        if (_effectiveLayoutOverride != placement.EffectiveLayout || _layoutOverrideSource != settings.WidgetLayout)
         {
             _effectiveLayoutOverride = placement.EffectiveLayout;
+            _layoutOverrideSource = settings.WidgetLayout;
             UpdateMediaUi(_currentMedia);
         }
 
@@ -998,7 +1020,7 @@ public partial class WidgetWindow : Window
                     AnimateRootOpacity(1.0, 140, collapseWhenDone: false);
                 }
 
-                WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+                WidgetLayoutStyle activeLayout = GetActiveLayout(settings);
                 if (cursorOverSlot && !_isHovered)
                 {
                     _isHovered = true;
@@ -1097,7 +1119,9 @@ public partial class WidgetWindow : Window
     {
         StopMarquee();
 
-        if (!_shouldBeVisible || !_settingsService.Current.ScrollLongText) return;
+        var effective = GetEffectiveSettings();
+        bool isArtOnly = GetActiveLayout(effective) == WidgetLayoutStyle.ArtOnly;
+        if (!_shouldBeVisible || !effective.ScrollLongText || isArtOnly) return;
 
         TitleText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         ArtistText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -1153,7 +1177,7 @@ public partial class WidgetWindow : Window
     private void Root_MouseEnter(object sender, MouseEventArgs e)
     {
         var effective = GetEffectiveSettings();
-        WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? effective.WidgetLayout;
+        WidgetLayoutStyle activeLayout = GetActiveLayout(effective);
         _isHovered = true;
         _hoverForcedByCursorWake = false;
         _lastInteractionUtc = DateTime.UtcNow;

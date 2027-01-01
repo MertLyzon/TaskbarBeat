@@ -60,24 +60,18 @@
             ClipToBounds="True"
             Opacity="0">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
             <!-- Subtle ambient album-color glow -->
-            <Border x:Name="AmbientWash" Grid.RowSpan="2" IsHitTestVisible="False" />
+            <Border x:Name="AmbientWash" IsHitTestVisible="False" />
 
             <!-- Live WASAPI Audio Visualizer subtle background canvas -->
             <Canvas x:Name="VisualizerCanvas"
-                    Grid.Row="0"
                     IsHitTestVisible="False"
                     ClipToBounds="True"
                     Opacity="0.34"
                     Visibility="Collapsed" />
 
             <!-- Main Content -->
-            <Grid x:Name="MainContentGrid" Grid.Row="0" Margin="5,0,6,0">
+            <Grid x:Name="MainContentGrid" Margin="5,0,6,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -87,8 +81,8 @@
                 <!-- Album Art + Mini Equalizer -->
                 <Grid x:Name="ArtContainer"
                       Grid.Column="0"
-                      Width="29"
-                      Height="29"
+                      Width="28"
+                      Height="28"
                       VerticalAlignment="Center"
                       HorizontalAlignment="Left"
                       Margin="0,0,8,0">
@@ -195,7 +189,6 @@
 
             <!-- Hover Controls Overlay (OnHover mode) -->
             <Border x:Name="HoverControlsOverlay"
-                    Grid.Row="0"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Stretch"
                     Padding="6,0,4,0"
@@ -220,17 +213,18 @@
                 </StackPanel>
             </Border>
 
-            <!-- Slim Bottom Progress Bar -->
+            <!-- Slim Bottom Progress Bar (overlay so content stays vertically centered) -->
             <Grid x:Name="ProgressHost"
-                  Grid.Row="1"
-                  Height="2.5"
+                  Height="2"
+                  VerticalAlignment="Bottom"
                   Margin="6,0,6,1"
+                  IsHitTestVisible="False"
                   Visibility="Collapsed">
                 <Border x:Name="ProgressTrack"
-                        CornerRadius="1.25"
+                        CornerRadius="1"
                         HorizontalAlignment="Stretch" />
                 <Border x:Name="ProgressFill"
-                        CornerRadius="1.25"
+                        CornerRadius="1"
                         HorizontalAlignment="Left"
                         Width="0" />
             </Grid>
