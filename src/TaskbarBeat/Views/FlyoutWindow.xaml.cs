@@ -62,6 +62,7 @@ public partial class FlyoutWindow : Window
     private bool _isDraggingSlider;
     private double _pendingSeekRatio;
     private bool _updatingVolumeProgrammatically;
+    private bool _isClosed;
     private Storyboard? _flyoutEqStoryboard;
     internal int PaletteApplyCountForTest { get; private set; }
 
@@ -192,6 +193,7 @@ public partial class FlyoutWindow : Window
 
         Closed += (_, _) =>
         {
+            _isClosed = true;
             CloseChildMenus();
             _sleepTimerService.RemainingChanged -= OnSleepTimerChanged;
             if (_historyService is not null)
@@ -225,6 +227,13 @@ public partial class FlyoutWindow : Window
     internal Canvas FlyoutVisualizerCanvasElement => FlyoutVisualizerCanvas;
     internal Rectangle[] FlyoutVisualizerBarsForTest => _visualizerBars;
     internal bool IsCompactFloatingForTest => _isCompactFloating;
+    internal string CopyTrackGlyphTextForTest => CopyTrackGlyph.Text;
+
+    internal Task<bool> CopyCurrentTrackForTestAsync(Func<string, bool>? writer = null)
+    {
+        string text = ClipboardService.FormatTrackText(_currentMedia);
+        return string.IsNullOrEmpty(text) ? Task.FromResult(false) : CopyTrackTextWithFeedbackAsync(text, writer);
+    }
 
     internal void OpenFlyoutContextMenuForTest() => FlyoutContextMenu_Opened(FlyoutContextMenu, new RoutedEventArgs());
 
@@ -1205,15 +1214,7 @@ public partial class FlyoutWindow : Window
             };
             rowBtn.Click += (_, _) =>
             {
-                try
-                {
-                    Clipboard.SetText(PlaybackHistoryService.FormatTrackCopyText(copyTarget));
-                    CopyTrackGlyph.Text = "\uE73E";
-                    if (_palette is not null) CopyTrackBtn.Foreground = _palette.AccentBrush;
-                    _copyFeedbackTimer.Stop();
-                    _copyFeedbackTimer.Start();
-                }
-                catch { }
+                _ = CopyTrackTextWithFeedbackAsync(PlaybackHistoryService.FormatTrackCopyText(copyTarget));
             };
             HistoryItemsPanel.Children.Add(rowBtn);
         }
@@ -1664,24 +1665,38 @@ public partial class FlyoutWindow : Window
         CoverScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
     }
 
-    private void CopyTrackBtn_Click(object sender, RoutedEventArgs e)
+    private async Task<bool> CopyTrackTextWithFeedbackAsync(string text, Func<string, bool>? writer = null)
     {
-        if (!_currentMedia.HasTitle) return;
-        string text = string.IsNullOrWhiteSpace(_currentMedia.Artist)
-            ? _currentMedia.Title
-            : $"{_currentMedia.Title} - {_currentMedia.Artist}";
+        if (string.IsNullOrEmpty(text)) return false;
+
         try
         {
-            Clipboard.SetText(text);
-            CopyTrackGlyph.Text = "\uE73E";
-            if (_palette is not null) CopyTrackBtn.Foreground = _palette.AccentBrush;
-            _copyFeedbackTimer.Stop();
-            _copyFeedbackTimer.Start();
+            bool copied = await Task.Run(() => writer is not null ? writer(text) : ClipboardService.TrySetText(text));
+            if (copied && !_isClosed)
+            {
+                await Dispatcher.BeginInvoke(() =>
+                {
+                    if (_isClosed) return;
+                    CopyTrackGlyph.Text = "\uE73E";
+                    if (_palette is not null) CopyTrackBtn.Foreground = _palette.AccentBrush;
+                    _copyFeedbackTimer.Stop();
+                    _copyFeedbackTimer.Start();
+                });
+            }
+            return copied;
         }
         catch (Exception ex)
         {
             LoggerService.Warn($"Clipboard copy failed: {ex.Message}");
+            return false;
         }
+    }
+
+    private void CopyTrackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        string text = ClipboardService.FormatTrackText(_currentMedia);
+        if (string.IsNullOrEmpty(text)) return;
+        _ = CopyTrackTextWithFeedbackAsync(text);
     }
 
     private void SleepTimerBtn_Click(object sender, RoutedEventArgs e)
@@ -1788,7 +1803,13 @@ public partial class FlyoutWindow : Window
     private async void FlyCtxPrev_Click(object sender, RoutedEventArgs e) => await _mediaService.PreviousAsync();
     private async void FlyCtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
     private async void FlyCtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
-    private void FlyCtxCopyTrack_Click(object sender, RoutedEventArgs e) => CopyTrackBtn_Click(sender, e);
+    private void FlyCtxCopyTrack_Click(object sender, RoutedEventArgs e)
+    {
+        string text = ClipboardService.FormatTrackText(_currentMedia);
+        FlyoutContextMenu.IsOpen = false;
+        if (string.IsNullOrEmpty(text)) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _ = CopyTrackTextWithFeedbackAsync(text));
+    }
     private void FlyCtxSleepPreset_Click(object sender, RoutedEventArgs e) => SleepPreset_Click(sender, e);
     private void FlyCtxSleepCancel_Click(object sender, RoutedEventArgs e) => SleepCancel_Click(sender, e);
     private void FlyCtxCompactFloat_Click(object sender, RoutedEventArgs e) => CompactToggle_Click(sender, e);

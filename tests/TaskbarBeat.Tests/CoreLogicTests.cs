@@ -4175,4 +4175,295 @@ public sealed class CoreLogicTests
         var csprojDoc = System.Xml.Linq.XDocument.Load(csprojPath);
         Assert.Null(csprojDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ApplicationHighDpiMode"));
     }
+
+    private sealed class FakeClipboardBackend : IClipboardBackend, IDisposable
+    {
+        private readonly List<IntPtr> _allocated = [];
+        public int OpenCalls;
+        public int CloseCalls;
+        public int EmptyCalls;
+        public int SetDataCalls;
+        public int GlobalFreeCalls;
+        public int GlobalUnlockCalls;
+        public int OpenFailuresBeforeSuccess;
+        public bool ReturnZeroAlloc;
+        public bool ReturnZeroLock;
+        public bool ReturnZeroSetData;
+        public bool ThrowOnEmpty;
+        public string? CapturedText;
+
+        public bool OpenClipboard(IntPtr hWndNewOwner)
+        {
+            OpenCalls++;
+            return OpenCalls > OpenFailuresBeforeSuccess;
+        }
+
+        public bool CloseClipboard()
+        {
+            CloseCalls++;
+            return true;
+        }
+
+        public bool EmptyClipboard()
+        {
+            EmptyCalls++;
+            if (ThrowOnEmpty) throw new InvalidOperationException("Simulated clipboard fault");
+            return true;
+        }
+
+        public IntPtr SetClipboardData(uint uFormat, IntPtr hMem)
+        {
+            SetDataCalls++;
+            if (ReturnZeroSetData) return IntPtr.Zero;
+            CapturedText = System.Runtime.InteropServices.Marshal.PtrToStringUni(hMem);
+            return hMem;
+        }
+
+        public IntPtr GetClipboardData(uint uFormat) => IntPtr.Zero;
+
+        public IntPtr GlobalAlloc(uint uFlags, UIntPtr dwBytes)
+        {
+            if (ReturnZeroAlloc) return IntPtr.Zero;
+            IntPtr ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal((int)dwBytes.ToUInt32());
+            _allocated.Add(ptr);
+            return ptr;
+        }
+
+        public IntPtr GlobalLock(IntPtr hMem) => ReturnZeroLock ? IntPtr.Zero : hMem;
+
+        public bool GlobalUnlock(IntPtr hMem)
+        {
+            GlobalUnlockCalls++;
+            return true;
+        }
+
+        public IntPtr GlobalFree(IntPtr hMem)
+        {
+            GlobalFreeCalls++;
+            return IntPtr.Zero;
+        }
+
+        public bool IsWindow(IntPtr hWnd) => hWnd != IntPtr.Zero;
+        public void Sleep(int milliseconds) { }
+
+        public void Dispose()
+        {
+            foreach (var ptr in _allocated)
+            {
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+            }
+            _allocated.Clear();
+        }
+    }
+
+    [Fact]
+    public void ClipboardService_FormatTrackText_HandlesNormalTurkishEmojiNullsAndEmpty()
+    {
+        Assert.Equal("Midnight City - M83", ClipboardService.FormatTrackText("Midnight City", "M83"));
+        Assert.Equal("Solo Title", ClipboardService.FormatTrackText("  Solo Title  ", "   "));
+        Assert.Equal("Şarkı ğüşiöçİĞÜŞÖÇ - Sanatçı 🎵", ClipboardService.FormatTrackText("Şarkı ğüşiöçİĞÜŞÖÇ", "Sanatçı 🎵"));
+        Assert.Equal("Clean - Artist", ClipboardService.FormatTrackText("Cle\0an", "Art\0ist"));
+        Assert.Equal(string.Empty, ClipboardService.FormatTrackText("", "Artist"));
+        Assert.Equal(string.Empty, ClipboardService.FormatTrackText(null, "Artist"));
+        Assert.Equal(string.Empty, ClipboardService.FormatTrackText("\0\0", "Artist"));
+        Assert.Equal(string.Empty, ClipboardService.FormatTrackText(MediaSessionInfo.Empty));
+    }
+
+    [Fact]
+    public void ClipboardService_SimulatedWin32Failures_RetriesCleanlyAndNeverLeaksOrCrashes()
+    {
+        // 1. Transient clipboard lock: fails 3x, succeeds on 4th attempt with zero leaks
+        using (var transient = new FakeClipboardBackend { OpenFailuresBeforeSuccess = 3 })
+        {
+            Assert.True(ClipboardService.TrySetText("Track - Artist", transient, maxAttempts: 6, retryDelayMs: 0));
+            Assert.Equal(4, transient.OpenCalls);
+            Assert.Equal(1, transient.CloseCalls);
+            Assert.Equal(0, transient.GlobalFreeCalls);
+            Assert.Equal(1, transient.GlobalUnlockCalls);
+            Assert.Equal("Track - Artist", transient.CapturedText);
+        }
+
+        // 2. Permanent clipboard lock: exhausts retries safely
+        using (var locked = new FakeClipboardBackend { OpenFailuresBeforeSuccess = 100 })
+        {
+            Assert.False(ClipboardService.TrySetText("Track", locked, maxAttempts: 5, retryDelayMs: 0));
+            Assert.Equal(5, locked.OpenCalls);
+            Assert.Equal(0, locked.CloseCalls);
+            Assert.Equal(0, locked.GlobalFreeCalls);
+        }
+
+        // 3. GlobalAlloc failure: closes clipboard cleanly
+        using (var allocFail = new FakeClipboardBackend { ReturnZeroAlloc = true })
+        {
+            Assert.False(ClipboardService.TrySetText("Track", allocFail, maxAttempts: 2, retryDelayMs: 0));
+            Assert.Equal(1, allocFail.CloseCalls);
+            Assert.Equal(0, allocFail.GlobalFreeCalls);
+        }
+
+        // 4. GlobalLock failure: frees native handle AND closes clipboard
+        using (var lockFail = new FakeClipboardBackend { ReturnZeroLock = true })
+        {
+            Assert.False(ClipboardService.TrySetText("Track", lockFail, maxAttempts: 2, retryDelayMs: 0));
+            Assert.Equal(1, lockFail.GlobalFreeCalls);
+            Assert.Equal(1, lockFail.CloseCalls);
+        }
+
+        // 5. SetClipboardData failure: unlocks, frees native handle AND closes clipboard
+        using (var setFail = new FakeClipboardBackend { ReturnZeroSetData = true })
+        {
+            Assert.False(ClipboardService.TrySetText("Track", setFail, maxAttempts: 2, retryDelayMs: 0));
+            Assert.Equal(1, setFail.GlobalUnlockCalls);
+            Assert.Equal(1, setFail.GlobalFreeCalls);
+            Assert.Equal(1, setFail.CloseCalls);
+        }
+
+        // 6. Unexpected exception inside backend: caught cleanly and clipboard closed
+        using (var boom = new FakeClipboardBackend { ThrowOnEmpty = true })
+        {
+            Assert.False(ClipboardService.TrySetText("Track", boom, maxAttempts: 2, retryDelayMs: 0));
+            Assert.Equal(1, boom.CloseCalls);
+        }
+    }
+
+    [Fact]
+    public async Task ClipboardService_LiveWin32RoundTrip_AndConcurrentStress_SucceedsWithoutCrash()
+    {
+        string? backup = ClipboardService.TryGetText();
+        try
+        {
+            const string sample = "Şarkı Adı - Sanatçı 🎵";
+            bool setOk = await Task.Run(() => ClipboardService.TrySetText(sample));
+            Assert.True(setOk);
+            Assert.Equal(sample, ClipboardService.TryGetText());
+
+            var payloads = Enumerable.Range(0, 10).Select(i => $"Concurrent Track #{i} - Artist").ToArray();
+            var tasks = payloads.Select(p => Task.Run(() => ClipboardService.TrySetText(p))).ToArray();
+            await Task.WhenAll(tasks);
+
+            string? finalVal = ClipboardService.TryGetText();
+            Assert.NotNull(finalVal);
+            Assert.Contains(finalVal!, payloads);
+        }
+        finally
+        {
+            if (backup is not null)
+            {
+                ClipboardService.TrySetText(backup);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetAndFlyout_CopyTrackInfo_NeverThrowsOnLockedClipboardAndShowsFeedbackOnlyOnSuccess()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_CopyUi_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                widget.Show();
+
+                // Empty media safely no-ops
+                Assert.False(flyout.CopyCurrentTrackForTestAsync(_ => true).GetAwaiter().GetResult());
+                Assert.False(widget.CopyCurrentTrackForTestAsync(_ => true).GetAwaiter().GetResult());
+
+                var track = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Şarkı Test",
+                    Artist = "Sanatçı",
+                    LastUpdatedTime = DateTimeOffset.UtcNow
+                };
+                widget.ApplyMediaForTest(track);
+                flyout.ApplyMediaForTest(track);
+
+                // Locked clipboard returning false must not throw and must not show checkmark
+                string? seenWidgetText = null;
+                Assert.False(widget.CopyCurrentTrackForTestAsync(t => { seenWidgetText = t; return false; }).GetAwaiter().GetResult());
+                Assert.Equal("Şarkı Test - Sanatçı", seenWidgetText);
+                Assert.False(widget.IsMenuWatchersActiveForTest);
+
+                Assert.False(flyout.CopyCurrentTrackForTestAsync(_ => false).GetAwaiter().GetResult());
+                FlushDispatcher();
+                Assert.Equal("\uE8C8", flyout.CopyTrackGlyphTextForTest);
+
+                // Successful write switches Flyout copy glyph to checkmark
+                var okTask = flyout.CopyCurrentTrackForTestAsync(_ => true);
+                while (!okTask.IsCompleted)
+                {
+                    FlushDispatcher();
+                    Thread.Sleep(5);
+                }
+                Assert.True(okTask.GetAwaiter().GetResult());
+                FlushDispatcher();
+                Assert.Equal("\uE73E", flyout.CopyTrackGlyphTextForTest);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task SingleInstanceService_SecondInstanceSignalsPrimaryRepeatedlyAndReleasesOnDispose()
+    {
+        string id = Guid.NewGuid().ToString("N");
+        string mutexName = $@"Local\TaskbarBeat_TestMutex_{id}";
+        string eventName = $@"Local\TaskbarBeat_TestEvent_{id}";
+
+        using var primary = new SingleInstanceService(mutexName, eventName);
+        Assert.True(primary.IsPrimaryInstance);
+
+        using var activations = new CountdownEvent(2);
+        primary.ActivationRequested += (_, _) =>
+        {
+            if (activations.CurrentCount > 0) activations.Signal();
+        };
+        primary.StartListening();
+
+        // Run the second instance on a separate thread because Windows mutexes are re-entrant on the owning thread.
+        await Task.Run(() =>
+        {
+            using var secondary = new SingleInstanceService(mutexName, eventName);
+            Assert.False(secondary.IsPrimaryInstance);
+            Assert.True(secondary.TrySignalRunningInstance());
+            Thread.Sleep(60);
+            Assert.True(secondary.TrySignalRunningInstance());
+        });
+
+        Assert.True(activations.Wait(TimeSpan.FromSeconds(2)), "Primary instance did not receive both relaunch signals.");
+
+        primary.Dispose();
+
+        await Task.Run(() =>
+        {
+            using var third = new SingleInstanceService(mutexName, eventName);
+            Assert.True(third.IsPrimaryInstance);
+        });
+    }
 }

@@ -1,6 +1,8 @@
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using TaskbarBeat.Interop;
 using TaskbarBeat.Models;
 using TaskbarBeat.Services;
 using TaskbarBeat.Views;
@@ -9,10 +11,8 @@ namespace TaskbarBeat;
 
 public partial class App : Application
 {
-    private const string MutexName = @"Global\TaskbarBeat_SingleInstance_Mutex";
-
     private readonly List<WidgetWindow> _widgetWindows = [];
-    private Mutex? _singleInstanceMutex;
+    private SingleInstanceService? _singleInstanceService;
     private SettingsService? _settingsService;
     private ThemeService? _themeService;
     private MediaService? _mediaService;
@@ -49,18 +49,26 @@ public partial class App : Application
 
         LoggerService.Info("TaskbarBeat v3.1.0 starting...");
 
-        _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
-        if (!isNewInstance)
+        _singleInstanceService = new SingleInstanceService();
+        if (!_singleInstanceService.IsPrimaryInstance)
         {
-            LoggerService.Info("Another instance is already running; exiting.");
+            bool signaled = _singleInstanceService.TrySignalRunningInstance();
+            LoggerService.Info(signaled
+                ? "Another instance is already running; signaled it to open Settings and exiting."
+                : "Another instance is already running; exiting.");
+            _singleInstanceService.Dispose();
+            _singleInstanceService = null;
             Shutdown();
             return;
         }
+
+        _singleInstanceService.ActivationRequested += (_, _) => Dispatcher.BeginInvoke(OpenSettings);
 
         try
         {
             _settingsService = new SettingsService();
             _themeService = new ThemeService();
+            _singleInstanceService.StartListening();
             _mediaService = new MediaService();
             _taskbarTracker = new TaskbarTracker();
             _visualizerService = new AudioVisualizerService();
@@ -330,8 +338,8 @@ public partial class App : Application
     {
         if (!settings.EnableSyncedLyrics || !media.HasSession || !media.HasTitle)
         {
+            // Cancel only; the owning background task disposes its own CancellationTokenSource in finally.
             _lyricsCts?.Cancel();
-            _lyricsCts?.Dispose();
             _lyricsCts = null;
             _lastLyricsTrackKey = string.Empty;
 
@@ -352,8 +360,8 @@ public partial class App : Application
 
         _lastLyricsTrackKey = trackKey;
         _lyricsCts?.Cancel();
-        _lyricsCts?.Dispose();
         var cts = new CancellationTokenSource();
+        CancellationToken token = cts.Token;
         _lyricsCts = cts;
 
         if (_currentLyrics.Count > 0)
@@ -365,15 +373,31 @@ public partial class App : Application
 
         _ = Task.Run(async () =>
         {
-            var lines = await _lyricsService!.GetLyricsAsync(media, cts.Token);
-            if (cts.IsCancellationRequested) return;
-            await Dispatcher.BeginInvoke(() =>
+            try
             {
-                if (!string.Equals(trackKey, _lastLyricsTrackKey, StringComparison.Ordinal)) return;
-                _currentLyrics = lines;
-                _flyoutWindow?.SetLyrics(lines);
-                foreach (var w in _widgetWindows) w.SetLyrics(lines);
-            });
+                if (token.IsCancellationRequested) return;
+                var lines = await _lyricsService!.GetLyricsAsync(media, token);
+                if (token.IsCancellationRequested) return;
+                await Dispatcher.BeginInvoke(() =>
+                {
+                    if (token.IsCancellationRequested || !string.Equals(trackKey, _lastLyricsTrackKey, StringComparison.Ordinal)) return;
+                    _currentLyrics = lines;
+                    _flyoutWindow?.SetLyrics(lines);
+                    foreach (var w in _widgetWindows) w.SetLyrics(lines);
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Track changed or lyrics disabled mid-request.
+            }
+            catch (Exception ex)
+            {
+                LoggerService.Warn($"Lyrics fetch failed: {ex.Message}");
+            }
+            finally
+            {
+                cts.Dispose();
+            }
         });
     }
 
@@ -530,15 +554,41 @@ public partial class App : Application
         }
     }
 
+    private static void BringSettingsWindowToFront(SettingsWindow window)
+    {
+        window.ShowInTaskbar = true;
+        if (window.WindowState == WindowState.Minimized)
+        {
+            window.WindowState = WindowState.Normal;
+        }
+        if (!window.IsVisible)
+        {
+            window.Show();
+        }
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+            NativeMethods.SetForegroundWindow(hwnd);
+        }
+
+        bool prevTopmost = window.Topmost;
+        window.Topmost = true;
+        window.Activate();
+        window.Topmost = prevTopmost;
+        window.Focus();
+    }
+
     private void OpenSettings()
     {
         if (_settingsService is null || _themeService is null) return;
 
         try
         {
-            if (_settingsWindow is { IsVisible: true })
+            if (_settingsWindow is not null)
             {
-                _settingsWindow.Activate();
+                BringSettingsWindowToFront(_settingsWindow);
                 return;
             }
 
@@ -579,8 +629,7 @@ public partial class App : Application
 
             _settingsPreviewActive = true;
             foreach (var w in _widgetWindows) w.SetSettingsPreviewActive(true);
-            _settingsWindow.Show();
-            _settingsWindow.Activate();
+            BringSettingsWindowToFront(_settingsWindow);
         }
         catch (Exception ex)
         {
@@ -624,8 +673,9 @@ public partial class App : Application
         foreach (var w in _widgetWindows) { try { w.Close(); } catch { } }
         _widgetWindows.Clear();
 
+        // Cancel only; the background fetch task owns disposal.
         _lyricsCts?.Cancel();
-        _lyricsCts?.Dispose();
+        _lyricsCts = null;
         _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
@@ -634,7 +684,8 @@ public partial class App : Application
         _taskbarTracker?.Dispose();
         _mediaService?.Dispose();
         _themeService?.Dispose();
-        _singleInstanceMutex?.Dispose();
+        _singleInstanceService?.Dispose();
+        _singleInstanceService = null;
         Shutdown();
     }
 
@@ -648,7 +699,8 @@ public partial class App : Application
         _taskbarTracker?.Dispose();
         _mediaService?.Dispose();
         _themeService?.Dispose();
-        _singleInstanceMutex?.Dispose();
+        _singleInstanceService?.Dispose();
+        _singleInstanceService = null;
         base.OnExit(e);
     }
 }

@@ -47,7 +47,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 - **Settings Backup (JSON Export / Import)** — Back up and restore all settings from *Settings → General*.
 - **One-Click GitHub Update Checker** — Check for new releases right from *Settings → General*.
 - **App Filter (Ignore List)** — Exclude browsers or unwanted media sources (e.g., Chrome/Edge tabs) so only your preferred players appear.
-- **Bilingual Windows 11 Fluent 2 Settings App** — Full English & Turkish interface with **real-time settings search**, **visual style & layout preview cards**, **clickable accent color swatches**, **status hero card**, **per-display customization**, atomic settings persistence, and live taskbar preview.
+- **Bilingual Windows 11 Fluent 2 Settings App** — Full English & Turkish interface with **real-time settings search**, **visual style & layout preview cards**, **clickable accent color swatches**, **status hero card**, **per-display customization**, atomic settings persistence, **relaunch-to-Settings single-instance activation** (launching `TaskbarBeat.exe` again while running brings Settings straight to the front), **retry-safe Win32 Unicode clipboard copy**, and live taskbar preview.
 
 ---
 

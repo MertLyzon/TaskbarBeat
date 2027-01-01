@@ -98,6 +98,7 @@ public partial class WidgetWindow : Window
     private NativeMethods.LowLevelKeyboardProc? _menuKeyboardHookProc;
     private IntPtr _foregroundHwndAtMenuOpen;
     private DateTime _contextMenuOpenedUtc = DateTime.MinValue;
+    private bool _isClosed;
 
     public WidgetWindow(
         MediaService mediaService,
@@ -487,6 +488,7 @@ public partial class WidgetWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _isClosed = true;
         DismissContextMenu();
         DpiChanged -= OnDpiChanged;
         _progressTimer.Stop();
@@ -1783,20 +1785,36 @@ public partial class WidgetWindow : Window
     private async void CtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
     private async void CtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
 
-    private void CtxCopyTrack_Click(object sender, RoutedEventArgs e)
+    internal Task<bool> CopyCurrentTrackForTestAsync(Func<string, bool>? writer = null)
     {
-        if (!_currentMedia.HasTitle) return;
-        string text = string.IsNullOrWhiteSpace(_currentMedia.Artist)
-            ? _currentMedia.Title
-            : $"{_currentMedia.Title} - {_currentMedia.Artist}";
+        string text = ClipboardService.FormatTrackText(_currentMedia);
+        if (string.IsNullOrEmpty(text)) return Task.FromResult(false);
+        DismissContextMenu();
+        return CopyTrackTextAsync(text, writer);
+    }
+
+    private async Task<bool> CopyTrackTextAsync(string text, Func<string, bool>? writer = null)
+    {
         try
         {
-            Clipboard.SetText(text);
+            return await Task.Run(() => writer is not null ? writer(text) : ClipboardService.TrySetText(text));
         }
         catch (Exception ex)
         {
             LoggerService.Warn($"Clipboard copy failed: {ex.Message}");
+            return false;
         }
+    }
+
+    private void CtxCopyTrack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosed) return;
+        string text = ClipboardService.FormatTrackText(_currentMedia);
+        if (string.IsNullOrEmpty(text)) return;
+
+        // Release low-level menu hooks immediately before touching the system clipboard.
+        DismissContextMenu();
+        _ = CopyTrackTextAsync(text);
     }
 
     private void CtxSleepPreset_Click(object sender, RoutedEventArgs e)
