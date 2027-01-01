@@ -3662,9 +3662,9 @@ public sealed class CoreLogicTests
         // 1. Pure linear scaling parity check across low/mid/peak levels
         foreach (float level in new[] { 0.05f, 0.42f, 1.0f })
         {
-            double widgetH = SpectrumAnalyzer.ComputeBarHeight(level, canvasHeight: 38.0, minBarHeight: 2.0, verticalPadding: 6.0);
+            double widgetH = SpectrumAnalyzer.ComputeBarHeight(level, canvasHeight: 20.0, minBarHeight: 2.0, verticalPadding: 2.0);
             double flyoutH = SpectrumAnalyzer.ComputeBarHeight(level, canvasHeight: 20.0, minBarHeight: 2.0, verticalPadding: 2.0);
-            double widgetNorm = (widgetH - 2.0) / (38.0 - 6.0 - 2.0);
+            double widgetNorm = (widgetH - 2.0) / (20.0 - 2.0 - 2.0);
             double flyoutNorm = (flyoutH - 2.0) / (20.0 - 2.0 - 2.0);
             Assert.Equal(level, widgetNorm, precision: 3);
             Assert.Equal(widgetNorm, flyoutNorm, precision: 3);
@@ -3720,7 +3720,7 @@ public sealed class CoreLogicTests
                 widget.Show();
                 widget.SetSettingsPreviewActive(true);
                 widget.ApplyMediaForTest(playing);
-                widget.UpdateLayout();
+                widget.ApplyPlacementMetricsForTest(widthDip: 248, heightDip: 38, effectiveScale: 1.0);
 
                 flyout.ApplyPalette(palette);
                 flyout.Show();
@@ -3732,7 +3732,7 @@ public sealed class CoreLogicTests
                 float[] testFrame = [0.05f, 0.15f, 0.30f, 0.50f, 0.72f, 0.90f, 1.00f, 0.80f, 0.60f, 0.40f, 0.22f, 0.08f];
                 viz.DispatchTestFrame(testFrame);
 
-                double wUsable = widget.VisualizerCanvasElement.ActualHeight - 6.0 - 2.0;
+                double wUsable = widget.VisualizerCanvasElement.ActualHeight - 2.0 - 2.0;
                 double fUsable = flyout.FlyoutVisualizerCanvasElement.ActualHeight - 2.0 - 2.0;
                 Assert.True(wUsable > 5 && fUsable > 5);
 
@@ -3763,27 +3763,38 @@ public sealed class CoreLogicTests
         // 1366x768 @ 100% compact laptop
         var compact1366 = DisplayProfileResolver.Recommend(1366, 768, taskbarHeightPx: 40, dpiScale: 1.0, isLaptop: true);
         Assert.Equal(DisplayClass.CompactLaptop, compact1366.DisplayClass);
-        Assert.True(compact1366.WidgetScale <= 0.92);
-        Assert.Equal(208, compact1366.RecommendedWidthDip);
+        Assert.Equal(0.88, compact1366.WidgetScale, precision: 2);
+        Assert.Equal(224, compact1366.RecommendedWidthDip);
 
         // 1920x1080 @ 150% laptop (1280x720 logical)
         var fhd150 = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 72, dpiScale: 1.5, isLaptop: true);
         Assert.Equal(DisplayClass.CompactLaptop, fhd150.DisplayClass);
-        Assert.Equal(0.92, fhd150.WidgetScale, precision: 2);
-        Assert.Equal(208, fhd150.RecommendedWidthDip);
+        Assert.Equal(0.88, fhd150.WidgetScale, precision: 2);
+        Assert.Equal(224, fhd150.RecommendedWidthDip);
         Assert.Equal(1280, fhd150.LogicalWidthDip);
         Assert.Equal(720, fhd150.LogicalHeightDip);
 
-        // 1920x1080 @ 125% laptop (1536x864 logical) & 2880x1800 @ 200% OLED laptop (1440x900 logical)
+        // 1920x1080 @ 125% laptop (Windows default baseline: 1536x864 logical) & 2880x1800 @ 200% OLED laptop (1440x900 logical)
         var fhd125 = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 60, dpiScale: 1.25, isLaptop: true);
         Assert.Equal(DisplayClass.StandardLaptop, fhd125.DisplayClass);
-        Assert.Equal(0.96, fhd125.WidgetScale, precision: 2);
-        Assert.Equal(228, fhd125.RecommendedWidthDip);
+        Assert.Equal(0.92, fhd125.WidgetScale, precision: 2);
+        Assert.Equal(244, fhd125.RecommendedWidthDip);
 
         var oled200 = DisplayProfileResolver.Recommend(2880, 1800, taskbarHeightPx: 96, dpiScale: 2.0, isLaptop: true);
         Assert.Equal(DisplayClass.StandardLaptop, oled200.DisplayClass);
-        Assert.Equal(0.96, oled200.WidgetScale, precision: 2);
-        Assert.Equal(228, oled200.RecommendedWidthDip);
+        Assert.Equal(0.92, oled200.WidgetScale, precision: 2);
+        Assert.Equal(244, oled200.RecommendedWidthDip);
+
+        // Desktop FHD @ 100% vs QHD @ 125% (Windows hi-DPI desktop)
+        var fhdDesktop100 = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 48, dpiScale: 1.0, isLaptop: false);
+        Assert.Equal(DisplayClass.FullHdDesktop, fhdDesktop100.DisplayClass);
+        Assert.Equal(1.00, fhdDesktop100.WidgetScale, precision: 2);
+        Assert.Equal(248, fhdDesktop100.RecommendedWidthDip);
+
+        var qhdDesktop125 = DisplayProfileResolver.Recommend(2560, 1440, taskbarHeightPx: 60, dpiScale: 1.25, isLaptop: false);
+        Assert.Equal(DisplayClass.FullHdDesktop, qhdDesktop125.DisplayClass);
+        Assert.Equal(0.96, qhdDesktop125.WidgetScale, precision: 2);
+        Assert.Equal(244, qhdDesktop125.RecommendedWidthDip);
 
         // 2560x1440 @ 100% desktop
         var qhd = DisplayProfileResolver.Recommend(2560, 1440, taskbarHeightPx: 48, dpiScale: 1.0, isLaptop: false);
@@ -3794,8 +3805,8 @@ public sealed class CoreLogicTests
         // 3440x1440 @ 100% ultrawide
         var uw = DisplayProfileResolver.Recommend(3440, 1440, taskbarHeightPx: 48, dpiScale: 1.0, isLaptop: false);
         Assert.Equal(DisplayClass.UltrawideOr4K, uw.DisplayClass);
-        Assert.Equal(1.08, uw.WidgetScale, precision: 2);
-        Assert.Equal(276, uw.RecommendedWidthDip);
+        Assert.Equal(1.06, uw.WidgetScale, precision: 2);
+        Assert.Equal(284, uw.RecommendedWidthDip);
 
         // Compact 40px taskbar caps MaxSafeScaleForTaskbar at 1.00x
         var tightBar = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 40, dpiScale: 1.0, isLaptop: true);
@@ -3837,8 +3848,26 @@ public sealed class CoreLogicTests
 
         var laptopSolved = TaskbarLayoutSolver.Solve(laptopZone, autoSettings);
         Assert.True(laptopSolved.FitsCleanly);
-        Assert.Equal(0.92, laptopSolved.EffectiveScale, precision: 2);
-        Assert.Equal(312, laptopSolved.WidthPx); // 208 DIP * 1.5 = 312 px
+        Assert.Equal(0.88, laptopSolved.EffectiveScale, precision: 2);
+        Assert.Equal(336, laptopSolved.WidthPx); // 224 DIP * 1.5 = 336 px
+
+        // 1920x1080 @ 125% Windows default laptop baseline
+        var laptop125Zone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1020, 1920, 1080),
+            StartRect: new PixelRect(720, 1020, 780, 1080),
+            TaskListRect: new PixelRect(780, 1020, 1200, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1020, 1920, 1080),
+            DpiScale: 1.25,
+            IsSecondary: false,
+            IsTaskbarCentered: true,
+            MonitorWidthPx: 1920,
+            MonitorHeightPx: 1080,
+            IsLaptop: true);
+
+        var laptop125Solved = TaskbarLayoutSolver.Solve(laptop125Zone, autoSettings);
+        Assert.True(laptop125Solved.FitsCleanly);
+        Assert.Equal(0.92, laptop125Solved.EffectiveScale, precision: 2);
+        Assert.Equal(305, laptop125Solved.WidthPx); // 244 DIP * 1.25 = 305 px
 
         // 3440x1440 @ 100% ultrawide desktop
         var uwZone = new TaskbarZoneSnapshot(
@@ -3855,8 +3884,8 @@ public sealed class CoreLogicTests
 
         var uwSolved = TaskbarLayoutSolver.Solve(uwZone, autoSettings);
         Assert.True(uwSolved.FitsCleanly);
-        Assert.Equal(1.08, uwSolved.EffectiveScale, precision: 2);
-        Assert.Equal(276, uwSolved.WidthPx);
+        Assert.Equal(1.06, uwSolved.EffectiveScale, precision: 2);
+        Assert.Equal(284, uwSolved.WidthPx);
 
         // Manual override respects user's scale & width
         var manualSettings = autoSettings.Clone();
@@ -3964,5 +3993,186 @@ public sealed class CoreLogicTests
                 Directory.Delete(tempDir, recursive: true);
             }
         }
+    }
+
+    [Fact]
+    public void WidgetWindow_VisualGeometryAudit_ZeroOverlapAcrossLaptopDesktopAndDpiScenarios()
+    {
+        var scenarios = new (string Name, int MonW, int MonH, int TaskbarPx, double Dpi, bool IsLaptop, double? ManualScale)[]
+        {
+            ("CompactLaptop_1366_100", 1366, 768, 40, 1.00, true, null),
+            ("StandardLaptop_1080p_125", 1920, 1080, 60, 1.25, true, null),
+            ("Laptop_1080p_150", 1920, 1080, 72, 1.50, true, null),
+            ("Laptop_1600p_150", 2560, 1600, 72, 1.50, true, null),
+            ("OledLaptop_2880_200", 2880, 1800, 96, 2.00, true, null),
+            ("Desktop_1080p_100", 1920, 1080, 48, 1.00, false, null),
+            ("Desktop_1440p_125", 2560, 1440, 60, 1.25, false, null),
+            ("Ultrawide_3440_100", 3440, 1440, 48, 1.00, false, null),
+            ("ManualMax_TightBar_40_100", 1920, 1080, 40, 1.00, true, 1.30)
+        };
+
+        var layouts = new[] { WidgetLayoutStyle.Standard, WidgetLayoutStyle.CompactSingleLine, WidgetLayoutStyle.ArtOnly };
+        var controlModes = new[] { ControlDisplayMode.OnHover, ControlDisplayMode.AlwaysVisible };
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_GeomAudit_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                var playing = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Very Long Track Title For Overflow Geometry Verification",
+                    Artist = "Artist Name",
+                    IsPlaying = true,
+                    StartTime = TimeSpan.Zero,
+                    Position = TimeSpan.FromSeconds(45),
+                    EndTime = TimeSpan.FromMinutes(3),
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    PlaybackRate = 1.0
+                };
+
+                widget.Show();
+                widget.SetSettingsPreviewActive(true);
+                widget.ApplyMediaForTest(playing);
+
+                float[] peakFrame = [0.20f, 0.45f, 0.70f, 0.92f, 1.00f, 0.85f, 0.65f, 0.50f, 0.78f, 0.95f, 0.40f, 0.15f];
+
+                foreach (var sc in scenarios)
+                {
+                    var rec = DisplayProfileResolver.Recommend(sc.MonW, sc.MonH, sc.TaskbarPx, sc.Dpi, sc.IsLaptop);
+                    double taskbarDip = sc.TaskbarPx / sc.Dpi;
+                    double widgetHeightDip = Math.Max(30.0, taskbarDip - 8.0);
+                    double scale = sc.ManualScale.HasValue
+                        ? Math.Round(Math.Clamp(sc.ManualScale.Value, 0.80, Math.Max(0.85, rec.MaxSafeScaleForTaskbar)), 2)
+                        : rec.WidgetScale;
+
+                    foreach (var layout in layouts)
+                    {
+                        foreach (var ctrlMode in controlModes)
+                        {
+                            double widthDip = layout == WidgetLayoutStyle.ArtOnly
+                                ? widgetHeightDip
+                                : rec.RecommendedWidthDip;
+
+                            settings.Update(s =>
+                            {
+                                s.WidgetLayout = layout;
+                                s.ControlMode = ctrlMode;
+                                s.EnableVisualizer = true;
+                                s.ShowProgressBar = true;
+                                s.VisualizerMode = VisualizerStyle.Bars;
+                            });
+                            FlushDispatcher();
+
+                            widget.ApplyMediaForTest(playing);
+                            widget.ApplyPlacementMetricsForTest(widthDip, widgetHeightDip, scale);
+
+                            Rect rootBounds = new Rect(0, 0, widget.RootBorderElement.ActualWidth, widget.RootBorderElement.ActualHeight);
+                            Rect artRect = widget.ArtContainerElement.TransformToAncestor(widget.RootBorderElement)
+                                .TransformBounds(new Rect(0, 0, widget.ArtContainerElement.ActualWidth, widget.ArtContainerElement.ActualHeight));
+                            Rect progressRect = widget.ProgressHostElement.TransformToAncestor(widget.RootBorderElement)
+                                .TransformBounds(new Rect(0, 0, widget.ProgressHostElement.ActualWidth, widget.ProgressHostElement.ActualHeight));
+
+                            string ctx = $"{sc.Name}|{layout}|{ctrlMode} (w={widthDip:F1},h={widgetHeightDip:F1},s={scale:F2})";
+
+                            // No vertical clipping of album art or progress bar inside RootBorder
+                            Assert.True(artRect.Top >= -0.5 && artRect.Bottom <= rootBounds.Bottom + 0.5, $"Art clipped vertically in {ctx}: art={artRect}, root={rootBounds}");
+                            Assert.True(progressRect.Bottom <= rootBounds.Bottom + 0.5, $"Progress clipped vertically in {ctx}: prog={progressRect}, root={rootBounds}");
+
+                            if (layout == WidgetLayoutStyle.ArtOnly)
+                            {
+                                // Album art must sit cleanly above the slim bottom progress bar (>= 1.5 DIP clearance)
+                                Assert.True(artRect.Bottom <= progressRect.Top - 1.5, $"Art overlaps/crowds progress in {ctx}: artBottom={artRect.Bottom:F2}, progTop={progressRect.Top:F2}");
+                            }
+                            else
+                            {
+                                // Progress bar starts strictly to the right of album art (zero horizontal overlap)
+                                Assert.True(progressRect.Left >= artRect.Right - 0.5, $"Progress overlaps art horizontally in {ctx}: artRight={artRect.Right:F2}, progLeft={progressRect.Left:F2}");
+
+                                if (widget.VisualizerCanvasElement.Visibility == Visibility.Visible)
+                                {
+                                    Rect visRect = widget.VisualizerCanvasElement.TransformToAncestor(widget.RootBorderElement)
+                                        .TransformBounds(new Rect(0, 0, widget.VisualizerCanvasElement.ActualWidth, widget.VisualizerCanvasElement.ActualHeight));
+                                    Rect textRect = widget.TextColumnElement.TransformToAncestor(widget.RootBorderElement)
+                                        .TransformBounds(new Rect(0, 0, widget.TextColumnElement.ActualWidth, widget.TextColumnElement.ActualHeight));
+
+                                    Assert.True(visRect.Left >= artRect.Right - 0.5, $"Visualizer overlaps art in {ctx}");
+                                    Assert.True(visRect.Left >= textRect.Right - 0.5, $"Visualizer overlaps text in {ctx}: textRight={textRect.Right:F2}, visLeft={visRect.Left:F2}");
+                                    Assert.True(visRect.Bottom <= rootBounds.Bottom + 0.5, $"Visualizer clipped vertically in {ctx}");
+
+                                    viz.DispatchTestFrame(peakFrame);
+                                    double visW = widget.VisualizerCanvasElement.ActualWidth;
+                                    double visH = widget.VisualizerCanvasElement.ActualHeight;
+                                    for (int i = 0; i < widget.VisualizerBarsForTest.Length; i++)
+                                    {
+                                        var bar = widget.VisualizerBarsForTest[i];
+                                        double bx = System.Windows.Controls.Canvas.GetLeft(bar);
+                                        double by = System.Windows.Controls.Canvas.GetTop(bar);
+                                        Assert.True(bx >= -0.2 && bx + bar.Width <= visW + 0.5, $"Bar {i} escapes X bounds in {ctx}: x={bx:F2}, bw={bar.Width:F2}, visW={visW:F2}");
+                                        Assert.True(by >= -0.2 && by + bar.Height <= visH + 0.5, $"Bar {i} escapes Y bounds in {ctx}: y={by:F2}, bh={bar.Height:F2}, visH={visH:F2}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void AppManifest_DeclaresPerMonitorV2DpiAwareness()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "TaskbarBeat.sln")))
+        {
+            dir = dir.Parent;
+        }
+        Assert.NotNull(dir);
+
+        string manifestPath = Path.Combine(dir!.FullName, "src", "TaskbarBeat", "app.manifest");
+        string csprojPath = Path.Combine(dir.FullName, "src", "TaskbarBeat", "TaskbarBeat.csproj");
+        Assert.True(File.Exists(manifestPath), $"Missing {manifestPath}");
+        Assert.True(File.Exists(csprojPath), $"Missing {csprojPath}");
+
+        var manifestDoc = System.Xml.Linq.XDocument.Load(manifestPath);
+        string? dpiAware = manifestDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "dpiAware")?.Value.Trim();
+        string? dpiAwareness = manifestDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "dpiAwareness")?.Value.Trim();
+
+        Assert.Equal("true/pm", dpiAware);
+        Assert.Equal("PerMonitorV2", dpiAwareness);
+
+        var csprojDoc = System.Xml.Linq.XDocument.Load(csprojPath);
+        Assert.Null(csprojDoc.Descendants().FirstOrDefault(e => e.Name.LocalName == "ApplicationHighDpiMode"));
     }
 }

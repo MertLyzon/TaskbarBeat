@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="TaskbarBeat — Windows 11 Fluent 2 Media Suite" width="100%" />
+</p>
+
 # TaskbarBeat v3.1
 
 A **100% free, open-source (MIT)** Windows 11 **Fluent 2** media & OSD suite — combining a DPI-adaptive taskbar Now Playing widget with per-display profiles, real-time WASAPI audio visualizer, Acrylic media flyout, audio output switcher, playback history, seek hover preview, compact mini-float player, Lock Keys & Volume OSD, and app filtering with zero paywalls, zero API keys, and zero telemetry.
@@ -21,14 +25,14 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 ## Features (100% Free & Unlocked)
 
 - **Native Windows 11 Fluent 2 Glass (Mica & Acrylic)** — Real DWM `DWMWA_SYSTEMBACKDROP_TYPE` Acrylic blur on the Media Flyout, Lock Keys OSD, and Volume OSD, plus Mica backdrop on the left-sidebar Settings window. Automatically syncs with Windows Dark/Light themes and extracts adaptive accent colors from album art.
-- **Adaptive Display & DPI Scaling Engine (`PerMonitorV2`)** — True per-monitor V2 DPI awareness with ClearType display text formatting, automatic hardware/laptop & resolution detection, per-display auto-scaling (`CompactLaptop`, `StandardLaptop`, `FullHdDesktop`, `QhdHiDpiDesktop`, `UltrawideOr4K`), manual `80%–130%` widget scale slider, one-click *Optimize for This Display*, and compact-screen Media Flyout width adaptation (`324px` on `≤1366×768` displays).
+- **Adaptive Display & DPI Scaling Engine (`PerMonitorV2`)** — True manifest-declared per-monitor V2 DPI awareness with ClearType display text formatting, calibrated **125% Windows laptop default baseline**, automatic hardware/laptop & resolution detection, per-display auto-scaling (`CompactLaptop`, `StandardLaptop`, `FullHdDesktop`, `QhdHiDpiDesktop`, `UltrawideOr4K`), manual `80%–130%` widget scale slider, one-click *Optimize for This Display*, and compact-screen Media Flyout width adaptation (`324px` on `≤1366×768` displays).
 - **Taskbar "Now Playing" Widget**
   - Docks cleanly into the bottom-left Widgets slot (or bottom-right next to the tray).
   - Supports **Primary**, **Secondary**, or **All Displays simultaneously** with **independent per-display profiles** (e.g., *Solid Card / Standard* on Display 1 and *Seamless / Icon Only* on Display 2).
   - **Zero-Overlap Geometry Engine (`TaskbarLayoutSolver`)** — Directly measures real Windows 11 taskbar child bounds (`Start`, app icons, `TrayNotifyWnd`), handles uninitialized Windows 11 secondary taskbar bounds cleanly, and reserves secondary-monitor clock space, with smart auto-flip and crowded-taskbar fallback (`Art Only`).
   - Per-monitor fullscreen hiding (fullscreen games/videos on Display 2 won't hide Display 1), automatic Windows 11 taskbar Z-order recovery after Alt+Tab/app switches, and cursor-over-slot reveal when hidden.
   - Smooth marquee scrolling for long track titles, slim live progress bar, hover/always/minimal controls, and configurable auto-hide grace delay (`0s–30s`).
-- **Real-Time WASAPI Audio Visualizer (Free)** — Shared-clock 30 fps FFT spectrum bars synchronized across both the taskbar widget and media flyout (*Classic Bars*, *Mirrored*, *Subtle Glow* styles + adjustable sensitivity + automatic loopback restart on output device switch; 0% CPU when paused).
+- **Real-Time WASAPI Audio Visualizer (Free)** — Shared-clock 30 fps FFT spectrum bars synchronized across both the media flyout and a **dedicated non-overlapping right-side widget slot** (*Classic Bars*, *Mirrored*, *Subtle Glow* styles + adjustable sensitivity + automatic loopback restart on output device switch; slim progress bar sits strictly beside the album art in *Standard*/*Compact* modes and below with clean clearance in *Art Only*; 0% CPU when paused).
 - **Acrylic Media Flyout + Detachable Floating Mini-Player**
   - Smooth slide + fade entrance from the taskbar and auto-pop on hardware Media Keys (`Play/Pause`, `Next`, `Previous`) with hover-aware auto-dismiss.
   - **Unified Fluent 2 Inline Source Switcher** — Switch between 2–3 open players with a compact segmented control (`[● Spotify | Chrome]`) right in the header (click the active tab to focus that app; `< 1/N >` fallback for 4+ players).

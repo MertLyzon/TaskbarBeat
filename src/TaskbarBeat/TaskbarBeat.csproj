@@ -8,7 +8,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- WPF requires DPI awareness in app.manifest (ApplicationHighDpiMode is WinForms-only); silence WFAC010 from UseWindowsForms. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>TaskbarBeat</AssemblyName>
     <RootNamespace>TaskbarBeat</RootNamespace>

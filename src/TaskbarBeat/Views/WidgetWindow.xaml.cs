@@ -50,6 +50,7 @@ public partial class WidgetWindow : Window
     private readonly Rectangle[] _visualizerBars;
     private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
     private double _lastVisCanvasWidth = -1;
+    private double _lastVisCanvasHeight = -1;
     private double _lastProgressWidth = -1;
     private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
 
@@ -132,7 +133,7 @@ public partial class WidgetWindow : Window
         _visualizerBars = new Rectangle[SpectrumAnalyzer.DefaultBandCount];
         for (int i = 0; i < _visualizerBars.Length; i++)
         {
-            var rect = new Rectangle { RadiusX = 1.5, RadiusY = 1.5 };
+            var rect = new Rectangle { RadiusX = 1.2, RadiusY = 1.2 };
             _visualizerBars[i] = rect;
             VisualizerCanvas.Children.Add(rect);
         }
@@ -223,6 +224,24 @@ public partial class WidgetWindow : Window
 
     internal void HideWidgetForTest() => HideWidget();
 
+    internal void ApplyPlacementMetricsForTest(double widthDip, double heightDip, double effectiveScale)
+    {
+        Width = widthDip;
+        Height = heightDip;
+        _effectiveDisplayScale = effectiveScale;
+        _lastOwnPlacement = _lastOwnPlacement with
+        {
+            WidthPx = (int)Math.Round(widthDip),
+            HeightPx = (int)Math.Round(heightDip),
+            DpiScale = 1.0,
+            EffectiveScale = effectiveScale
+        };
+        ApplyLayoutChrome(GetActiveLayout(GetEffectiveSettings()));
+        SyncVisualizerTimer();
+        UpdateProgressBar();
+        UpdateLayout();
+    }
+
     internal void SetHoverStateForTest(bool hovered, bool hasActiveMedia)
     {
         if (hasActiveMedia && !_currentMedia.HasSession)
@@ -260,10 +279,9 @@ public partial class WidgetWindow : Window
             StartPoint = new Point(0, 0.5),
             EndPoint = new Point(1, 0.5)
         };
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.55));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 0.78));
-        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 1.0));
+        // Fade the dedicated right-side visualizer cleanly out on hover so controls never collide with bars.
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 0.0));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
         visMask.Freeze();
         return visMask;
     }
@@ -296,30 +314,42 @@ public partial class WidgetWindow : Window
 
         double textW = TextColumnGrid.ActualWidth > 20 ? TextColumnGrid.ActualWidth : 170.0;
         double controlsW = HoverControlsOverlay.ActualWidth > 20 ? HoverControlsOverlay.ActualWidth : 82.0;
+        double visOcc = VisualizerCanvas.Visibility == Visibility.Visible
+            ? (VisualizerCanvas.ActualWidth > 0 ? VisualizerCanvas.ActualWidth + 8.0 : VisualizerCanvas.Width + 8.0)
+            : 0.0;
+        double textOverlap = Math.Max(0.0, controlsW - visOcc);
 
-        if (_cachedTextHoverMask is null
-            || Math.Abs(textW - _cachedTextMaskTextW) > 0.5
-            || Math.Abs(controlsW - _cachedTextMaskControlsW) > 0.5)
+        if (textOverlap <= 2.0)
         {
-            double fadeEnd = Math.Clamp((textW - controlsW) / textW, 0.06, 0.72);
-            double fadeStart = Math.Max(0.0, fadeEnd - 0.16);
-
-            var textMask = new LinearGradientBrush
+            TextColumnGrid.OpacityMask = null;
+        }
+        else
+        {
+            if (_cachedTextHoverMask is null
+                || Math.Abs(textW - _cachedTextMaskTextW) > 0.5
+                || Math.Abs(textOverlap - _cachedTextMaskControlsW) > 0.5)
             {
-                StartPoint = new Point(0, 0.5),
-                EndPoint = new Point(1, 0.5)
-            };
-            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
-            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), fadeStart));
-            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), fadeEnd));
-            textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
-            textMask.Freeze();
-            _cachedTextHoverMask = textMask;
-            _cachedTextMaskTextW = textW;
-            _cachedTextMaskControlsW = controlsW;
+                double fadeEnd = Math.Clamp((textW - textOverlap) / textW, 0.12, 0.96);
+                double fadeStart = Math.Max(0.0, fadeEnd - 0.16);
+
+                var textMask = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0.5),
+                    EndPoint = new Point(1, 0.5)
+                };
+                textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
+                textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), fadeStart));
+                textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), fadeEnd));
+                textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
+                textMask.Freeze();
+                _cachedTextHoverMask = textMask;
+                _cachedTextMaskTextW = textW;
+                _cachedTextMaskControlsW = textOverlap;
+            }
+
+            TextColumnGrid.OpacityMask = _cachedTextHoverMask;
         }
 
-        TextColumnGrid.OpacityMask = _cachedTextHoverMask;
         VisualizerCanvas.OpacityMask = SharedVisualizerHoverMask;
     }
 
@@ -644,14 +674,19 @@ public partial class WidgetWindow : Window
     {
         var settings = GetEffectiveSettings();
         bool isArtOnly = GetActiveLayout(settings) == WidgetLayoutStyle.ArtOnly;
+        double widgetWidthDip = _lastOwnPlacement.WidthPx > 0
+            ? _lastOwnPlacement.WidthPx / Math.Max(0.5, _lastOwnPlacement.DpiScale)
+            : (ActualWidth > 0 ? ActualWidth : Width);
+        bool hasRoomForVisualizer = widgetWidthDip >= (settings.ControlMode == ControlDisplayMode.AlwaysVisible ? 240.0 : 188.0);
         bool shouldRun = settings.EnableVisualizer
                          && !isArtOnly
+                         && hasRoomForVisualizer
                          && _currentMedia.HasSession
                          && _currentMedia.IsPlaying
                          && _shouldBeVisible;
 
         VisualizerCanvas.Visibility = shouldRun ? Visibility.Visible : Visibility.Collapsed;
-        VisualizerCanvas.Opacity = settings.VisualizerMode == VisualizerStyle.SubtleGlow ? 0.22 : 0.34;
+        VisualizerCanvas.Opacity = settings.VisualizerMode == VisualizerStyle.SubtleGlow ? 0.45 : 0.86;
 
         if (shouldRun)
         {
@@ -667,35 +702,36 @@ public partial class WidgetWindow : Window
     {
         double w = VisualizerCanvas.ActualWidth;
         double h = VisualizerCanvas.ActualHeight;
-        if (w <= 40 || h <= 6) return;
+        if (w <= 16 || h <= 4) return;
 
         int count = _visualizerBars.Length;
         if (levels.Length < count) return;
         var mode = _settingsService.Current.VisualizerMode;
 
-        // Place spectrum across the text area to the right of the album art
-        double startX = 42;
-        double usableW = Math.Max(40, w - startX - 8);
-        double gap = 3;
-        double barW = Math.Max(2.5, (usableW - gap * (count - 1)) / count);
+        // Render spectrum cleanly inside its dedicated right-side slot (zero overlap with art or text).
+        double gap = w < 42.0 ? 1.2 : 1.5;
+        double barW = Math.Max(1.4, (w - gap * (count - 1)) / count);
 
-        bool layoutChanged = Math.Abs(w - _lastVisCanvasWidth) > 0.5 || mode != _lastVisMode;
+        bool layoutChanged = Math.Abs(w - _lastVisCanvasWidth) > 0.5
+                             || Math.Abs(h - _lastVisCanvasHeight) > 0.5
+                             || mode != _lastVisMode;
         if (layoutChanged)
         {
             _lastVisCanvasWidth = w;
+            _lastVisCanvasHeight = h;
             _lastVisMode = mode;
         }
 
         var visBrush = GetVisualizerBrush(_currentPalette.AccentColor);
         for (int i = 0; i < count; i++)
         {
-            double barH = SpectrumAnalyzer.ComputeBarHeight(levels[i], h, minBarHeight: 2.0, verticalPadding: 6.0);
+            double barH = SpectrumAnalyzer.ComputeBarHeight(levels[i], h, minBarHeight: 2.0, verticalPadding: 2.0);
             var bar = _visualizerBars[i];
 
             if (layoutChanged)
             {
                 bar.Width = barW;
-                Canvas.SetLeft(bar, startX + i * (barW + gap));
+                Canvas.SetLeft(bar, i * (barW + gap));
             }
 
             if (!ReferenceEquals(bar.Fill, visBrush))
@@ -707,7 +743,7 @@ public partial class WidgetWindow : Window
             {
                 _lastBarHeights[i] = barH;
                 bar.Height = barH;
-                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH - 2);
+                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH - 1.0);
             }
         }
     }
@@ -724,8 +760,8 @@ public partial class WidgetWindow : Window
             StartPoint = new Point(0, 0),
             EndPoint = new Point(0, 1)
         };
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xF0, accent.R, accent.G, accent.B), 0.0));
-        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x45, accent.R, accent.G, accent.B), 1.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0xF5, accent.R, accent.G, accent.B), 0.0));
+        brush.GradientStops.Add(new GradientStop(Color.FromArgb(0x55, accent.R, accent.G, accent.B), 1.0));
         brush.Freeze();
         _cachedVisualizerAccent = accent;
         _cachedVisualizerBrush = brush;
@@ -735,13 +771,16 @@ public partial class WidgetWindow : Window
     private void ApplyDisplayScale(WidgetLayoutStyle activeLayout, double scale, double widgetHeightDip)
     {
         double s = Math.Clamp(scale, 0.80, 1.30);
-        double artSize = Math.Clamp(Math.Round(28.0 * s), 22.0, Math.Max(22.0, widgetHeightDip - 6.0));
+        // Reserve >= 6 DIP top & bottom margin so ArtOnly keeps >= 2 DIP clearance above the 2 DIP progress bar even on compact 32 DIP taskbars.
+        double artSize = Math.Clamp(Math.Round(26.0 * s), 18.0, Math.Max(18.0, widgetHeightDip - 12.0));
         ArtContainer.Width = artSize;
         ArtContainer.Height = artSize;
         ArtBorder.CornerRadius = new CornerRadius(Math.Round(Math.Clamp(6.0 * s, 4.0, 8.0)));
         ArtFallbackIcon.FontSize = Math.Round(13.0 * s, 1);
         EqBadge.Width = Math.Round(13.0 * s);
         EqBadge.Height = Math.Round(11.0 * s);
+        VisualizerCanvas.Width = Math.Round(Math.Clamp(46.0 * s, 38.0, 56.0));
+        VisualizerCanvas.Height = Math.Clamp(Math.Round(20.0 * s), 16.0, Math.Max(16.0, widgetHeightDip - 12.0));
         TitleText.FontSize = Math.Round((activeLayout == WidgetLayoutStyle.CompactSingleLine ? 12.0 : 11.5) * s, 1);
         TitleClip.Height = Math.Ceiling((activeLayout == WidgetLayoutStyle.CompactSingleLine ? 17.0 : 16.0) * s);
         ArtistText.FontSize = Math.Round(10.0 * s, 1);
@@ -756,7 +795,7 @@ public partial class WidgetWindow : Window
 
         if (activeLayout == WidgetLayoutStyle.ArtOnly)
         {
-            Grid.SetColumnSpan(ArtContainer, 3);
+            Grid.SetColumnSpan(ArtContainer, 4);
             MainContentGrid.Margin = new Thickness(0);
             ArtContainer.Margin = new Thickness(0);
             ArtContainer.HorizontalAlignment = HorizontalAlignment.Center;
@@ -764,6 +803,8 @@ public partial class WidgetWindow : Window
             ApplyDisplayScale(activeLayout, _effectiveDisplayScale, widgetHeightDip);
             TextColumnGrid.Visibility = Visibility.Collapsed;
             AlwaysControlsPanel.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(ProgressHost, 0);
+            Grid.SetColumnSpan(ProgressHost, 4);
             ProgressHost.Margin = new Thickness(7, 0, 7, 1);
             return;
         }
@@ -774,7 +815,10 @@ public partial class WidgetWindow : Window
         ArtContainer.HorizontalAlignment = HorizontalAlignment.Left;
         ArtContainer.VerticalAlignment = VerticalAlignment.Center;
         TextColumnGrid.Visibility = Visibility.Visible;
-        ProgressHost.Margin = new Thickness(6, 0, 6, 1);
+        TextColumnGrid.Margin = new Thickness(0, 0, 0, 2);
+        Grid.SetColumn(ProgressHost, 1);
+        Grid.SetColumnSpan(ProgressHost, 2);
+        ProgressHost.Margin = new Thickness(0, 0, 2, 1);
         Canvas.SetTop(TitleText, activeLayout == WidgetLayoutStyle.CompactSingleLine ? 0.5 : 0.0);
         ApplyDisplayScale(activeLayout, _effectiveDisplayScale, widgetHeightDip);
     }
@@ -1034,6 +1078,7 @@ public partial class WidgetWindow : Window
             _effectiveDisplayScale = newScale;
             _lastAppliedScaleKey = scaleKey;
             ApplyDisplayScale(GetActiveLayout(settings), _effectiveDisplayScale, widgetHeightDip);
+            SyncVisualizerTimer();
             _lastMarqueeKey = string.Empty;
         }
 

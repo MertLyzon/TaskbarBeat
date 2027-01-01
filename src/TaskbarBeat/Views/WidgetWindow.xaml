@@ -75,26 +75,20 @@
             <!-- Subtle ambient album-color glow -->
             <Border x:Name="AmbientWash" IsHitTestVisible="False" />
 
-            <!-- Live WASAPI Audio Visualizer subtle background canvas -->
-            <Canvas x:Name="VisualizerCanvas"
-                    IsHitTestVisible="False"
-                    ClipToBounds="True"
-                    Opacity="0.34"
-                    Visibility="Collapsed" />
-
-            <!-- Main Content -->
+            <!-- Main Content (4 non-overlapping columns: Art | Text | Visualizer | Always Controls) -->
             <Grid x:Name="MainContentGrid" Margin="5,0,6,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition x:Name="AlwaysControlsColumn" Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- Album Art + Mini Equalizer -->
                 <Grid x:Name="ArtContainer"
                       Grid.Column="0"
-                      Width="28"
-                      Height="28"
+                      Width="26"
+                      Height="26"
                       VerticalAlignment="Center"
                       HorizontalAlignment="Left"
                       Margin="0,0,8,0">
@@ -141,7 +135,7 @@
                 </Grid>
 
                 <!-- Track Title & Artist (with smooth marquee overflow support) -->
-                <Grid x:Name="TextColumnGrid" Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True" SizeChanged="TextColumnGrid_SizeChanged">
+                <Grid x:Name="TextColumnGrid" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,2" ClipToBounds="True" SizeChanged="TextColumnGrid_SizeChanged">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -171,9 +165,21 @@
                     </Canvas>
                 </Grid>
 
+                <!-- Dedicated Right-Side Live WASAPI Audio Visualizer -->
+                <Canvas x:Name="VisualizerCanvas"
+                        Grid.Column="2"
+                        Width="46"
+                        Height="20"
+                        VerticalAlignment="Center"
+                        Margin="6,0,2,2"
+                        IsHitTestVisible="False"
+                        ClipToBounds="True"
+                        Opacity="0.86"
+                        Visibility="Collapsed" />
+
                 <!-- Always-Visible Controls Column -->
                 <StackPanel x:Name="AlwaysControlsPanel"
-                            Grid.Column="2"
+                            Grid.Column="3"
                             Orientation="Horizontal"
                             VerticalAlignment="Center"
                             Margin="6,0,0,0"
@@ -197,6 +203,24 @@
                         <TextBlock Text="&#xE893;" FontFamily="{DynamicResource IconFont}" FontSize="10" />
                     </Button>
                 </StackPanel>
+
+                <!-- Slim Bottom Progress Bar (strictly right of Album Art in Standard/Compact; full span in ArtOnly) -->
+                <Grid x:Name="ProgressHost"
+                      Grid.Column="1"
+                      Grid.ColumnSpan="2"
+                      Height="2"
+                      VerticalAlignment="Bottom"
+                      Margin="0,0,2,1"
+                      IsHitTestVisible="False"
+                      Visibility="Collapsed">
+                    <Border x:Name="ProgressTrack"
+                            CornerRadius="1"
+                            HorizontalAlignment="Stretch" />
+                    <Border x:Name="ProgressFill"
+                            CornerRadius="1"
+                            HorizontalAlignment="Left"
+                            Width="0" />
+                </Grid>
             </Grid>
 
             <!-- Hover Controls Overlay (OnHover mode) -->
@@ -224,22 +248,6 @@
                     </Button>
                 </StackPanel>
             </Border>
-
-            <!-- Slim Bottom Progress Bar (overlay so content stays vertically centered) -->
-            <Grid x:Name="ProgressHost"
-                  Height="2"
-                  VerticalAlignment="Bottom"
-                  Margin="6,0,6,1"
-                  IsHitTestVisible="False"
-                  Visibility="Collapsed">
-                <Border x:Name="ProgressTrack"
-                        CornerRadius="1"
-                        HorizontalAlignment="Stretch" />
-                <Border x:Name="ProgressFill"
-                        CornerRadius="1"
-                        HorizontalAlignment="Left"
-                        Width="0" />
-            </Grid>
         </Grid>
     </Border>
 </Window>

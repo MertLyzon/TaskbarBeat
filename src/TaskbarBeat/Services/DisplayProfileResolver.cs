@@ -177,22 +177,30 @@ public static class DisplayProfileResolver
         if (logW <= 1366)
         {
             cls = DisplayClass.CompactLaptop;
-            rawScale = 0.92;
-            widthDip = 208;
+            rawScale = 0.88;
+            widthDip = 224;
             offsetDip = 8;
         }
         else if ((isLaptop && logW <= 1720) || (!isLaptop && logW <= 1600))
         {
             cls = DisplayClass.StandardLaptop;
-            rawScale = 0.96;
-            widthDip = 228;
+            rawScale = 0.92;
+            widthDip = 244;
             offsetDip = 10;
         }
         else if (logW <= 2048)
         {
             cls = DisplayClass.FullHdDesktop;
-            rawScale = 1.00;
-            widthDip = 248;
+            if (dpi >= 1.20)
+            {
+                rawScale = 0.96;
+                widthDip = 244;
+            }
+            else
+            {
+                rawScale = 1.00;
+                widthDip = 248;
+            }
             offsetDip = 10;
         }
         else if (logW <= 2800)
@@ -205,8 +213,8 @@ public static class DisplayProfileResolver
         else
         {
             cls = DisplayClass.UltrawideOr4K;
-            rawScale = 1.08;
-            widthDip = 276;
+            rawScale = 1.06;
+            widthDip = 284;
             offsetDip = 14;
         }
 
