@@ -222,6 +222,7 @@ public partial class FlyoutWindow : Window
     internal Button LyricsToggleButtonElement => LyricsToggleBtn;
     internal Border LyricsPanelElement => LyricsPanel;
     internal Border HistoryPanelElement => HistoryPanel;
+    internal ContextMenu? SleepTimerMenuElement => SleepTimerBtn.ContextMenu;
     internal bool IsCompactFloatingForTest => _isCompactFloating;
 
     internal void ToggleLyricsForTest() => LyricsToggle_Click(LyricsToggleBtn, new RoutedEventArgs());
@@ -451,6 +452,8 @@ public partial class FlyoutWindow : Window
     public void HideFlyout()
     {
         if (_isFloatingMode) return;
+        if (SleepTimerBtn.ContextMenu is { IsOpen: true } sleepMenu) sleepMenu.IsOpen = false;
+        if (AudioOutputBtn.ContextMenu is { IsOpen: true } audioMenu) audioMenu.IsOpen = false;
         _timelineTimer.Stop();
         _visualizerTimer.Stop();
         _autoDismissTimer.Stop();

@@ -20,7 +20,13 @@
         FontFamily="{DynamicResource UiFont}">
 
     <Window.ContextMenu>
-        <ContextMenu x:Name="WidgetContextMenu" Style="{StaticResource FluentContextMenu}" Opened="WidgetContextMenu_Opened">
+        <ContextMenu x:Name="WidgetContextMenu"
+                     Style="{StaticResource FluentContextMenu}"
+                     Placement="Top"
+                     HorizontalOffset="-12"
+                     VerticalOffset="8"
+                     Opened="WidgetContextMenu_Opened"
+                     Closed="WidgetContextMenu_Closed">
             <MenuItem x:Name="CtxPlayPause" Style="{StaticResource FluentMenuItem}" Header="Oynat / Duraklat" Click="CtxPlayPause_Click" />
             <MenuItem x:Name="CtxPrev" Style="{StaticResource FluentMenuItem}" Header="Önceki" Click="CtxPrev_Click" />
             <MenuItem x:Name="CtxNext" Style="{StaticResource FluentMenuItem}" Header="Sonraki" Click="CtxNext_Click" />

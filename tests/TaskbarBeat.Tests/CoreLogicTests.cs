@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -3307,6 +3308,178 @@ public sealed class CoreLogicTests
                 Assert.Contains(window.SearchSettingsForTest("lyrics"), r => r.PageIndex == 1);
 
                 window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_ContextMenu_PointHitTestAndForegroundDismissLogic()
+    {
+        var rects = new[]
+        {
+            new PixelRect(10, 1000, 220, 1380),   // Main menu
+            new PixelRect(218, 1180, 410, 1360)   // Open submenu
+        };
+
+        // Inside main menu and submenu
+        Assert.True(WidgetWindow.IsPointInsideAnyRect(50, 1100, rects));
+        Assert.True(WidgetWindow.IsPointInsideAnyRect(300, 1250, rects));
+        // Outside both (desktop, taskbar, secondary monitor)
+        Assert.False(WidgetWindow.IsPointInsideAnyRect(500, 500, rects));
+        Assert.False(WidgetWindow.IsPointInsideAnyRect(100, 1410, rects));
+        Assert.False(WidgetWindow.IsPointInsideAnyRect(2700, 800, rects));
+
+        var ownPid = 1000u;
+        var otherPid = 2000u;
+        var fg = new IntPtr(0x1234);
+
+        // Within 180ms open grace for normal app -> do not prematurely dismiss
+        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 80.0, isShellOverlayForeground: false));
+        // Own process holds foreground -> keep open
+        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, ownPid, ownPid, 500.0, isShellOverlayForeground: false));
+        // External process holds foreground after grace -> dismiss
+        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 250.0, isShellOverlayForeground: false));
+        // Shell overlay (Start Menu / Action Center) -> dismiss immediately even during grace
+        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 10.0, isShellOverlayForeground: true));
+    }
+
+    [Fact]
+    public void WidgetWindow_ContextMenu_VisualStyleAndPlacementAvoidShadowClippingAndDoubleShadow()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_CtxVisual_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                var menu = widget.WidgetContextMenuElement;
+
+                Assert.False(menu.HasDropShadow);
+                Assert.Equal(PlacementMode.Top, menu.Placement);
+                Assert.Equal(-12.0, menu.HorizontalOffset);
+                Assert.Equal(8.0, menu.VerticalOffset);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_ContextMenu_OpenAndDismissLifecycle_CleansHoverAndUnhooksMouseWatcher()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_CtxLifecycle_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s => s.ControlMode = ControlDisplayMode.OnHover);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                Assert.True(widget.HoverOverlayElement.IsHitTestVisible);
+
+                widget.WidgetContextMenuElement.IsOpen = true;
+                FlushDispatcher();
+                Assert.False(widget.HoverOverlayElement.IsHitTestVisible);
+
+                widget.DismissContextMenu();
+                FlushDispatcher();
+                Assert.False(widget.WidgetContextMenuElement.IsOpen);
+                Assert.False(widget.IsMenuMouseHookActiveForTest);
+
+                // Opening again and closing the widget directly must also leave no active hook
+                widget.WidgetContextMenuElement.IsOpen = true;
+                FlushDispatcher();
+                widget.Close();
+                Assert.False(widget.IsMenuMouseHookActiveForTest);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_HideFlyout_ClosesOpenChildContextMenus()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutCtx_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+
+                Assert.NotNull(flyout.SleepTimerMenuElement);
+                flyout.SleepTimerMenuElement!.IsOpen = true;
+                FlushDispatcher();
+                Assert.True(flyout.SleepTimerMenuElement.IsOpen);
+
+                flyout.HideFlyout();
+                FlushDispatcher();
+                Assert.False(flyout.SleepTimerMenuElement.IsOpen);
+
+                flyout.Close();
             });
         }
         finally
