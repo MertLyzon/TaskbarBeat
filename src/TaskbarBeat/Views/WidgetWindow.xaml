@@ -17,16 +17,16 @@
         MouseLeftButtonUp="Root_MouseLeftButtonUp"
         MouseDown="Root_MouseDown"
         MouseWheel="Root_MouseWheel"
-        ContextMenuService.Placement="Top"
-        ContextMenuService.HorizontalOffset="-10"
+        ContextMenuService.Placement="MousePoint"
+        ContextMenuService.HorizontalOffset="0"
         ContextMenuService.VerticalOffset="0"
         FontFamily="{DynamicResource UiFont}">
 
     <Window.ContextMenu>
         <ContextMenu x:Name="WidgetContextMenu"
                      Style="{StaticResource FluentContextMenu}"
-                     Placement="Top"
-                     HorizontalOffset="-10"
+                     Placement="MousePoint"
+                     HorizontalOffset="0"
                      VerticalOffset="0"
                      Opened="WidgetContextMenu_Opened"
                      Closed="WidgetContextMenu_Closed">

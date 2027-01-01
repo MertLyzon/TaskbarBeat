@@ -27,14 +27,13 @@ public partial class FlyoutWindow : Window
     private readonly PlaybackHistoryService? _historyService;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
+    private readonly Action? _exitApp;
 
     private readonly DispatcherTimer _timelineTimer;
-    private readonly DispatcherTimer _visualizerTimer;
     private readonly DispatcherTimer _autoDismissTimer;
     private readonly DispatcherTimer _copyFeedbackTimer;
     private readonly Rectangle[] _visualizerBars;
     private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
-    private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
     private IReadOnlyList<LyricLine> _syncedLyrics = Array.Empty<LyricLine>();
@@ -81,7 +80,8 @@ public partial class FlyoutWindow : Window
         SleepTimerService sleepTimerService,
         Action openSettings,
         Action toggleFloatingMode,
-        PlaybackHistoryService? historyService = null)
+        PlaybackHistoryService? historyService = null,
+        Action? exitApp = null)
     {
         InitializeComponent();
 
@@ -93,6 +93,7 @@ public partial class FlyoutWindow : Window
         _historyService = historyService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
+        _exitApp = exitApp;
         _showLyricsPanel = _settingsService.Current.ShowLyricsPanel;
         _isCompactFloating = _settingsService.Current.IsCompactFloating;
         BuildFlyoutEqAnimation();
@@ -120,12 +121,6 @@ public partial class FlyoutWindow : Window
                 RefreshVolumeFromSystem();
             }
         };
-
-        _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(40)
-        };
-        _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
 
         _autoDismissTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
         _autoDismissTimer.Tick += (_, _) =>
@@ -163,6 +158,7 @@ public partial class FlyoutWindow : Window
 
         Deactivated += (_, _) =>
         {
+            CloseChildMenus();
             if (_isFloatingMode) return;
             _lastDeactivatedUtc = DateTime.UtcNow;
             HideFlyout();
@@ -196,6 +192,7 @@ public partial class FlyoutWindow : Window
 
         Closed += (_, _) =>
         {
+            CloseChildMenus();
             _sleepTimerService.RemainingChanged -= OnSleepTimerChanged;
             if (_historyService is not null)
             {
@@ -203,7 +200,7 @@ public partial class FlyoutWindow : Window
             }
             _flyoutEqStoryboard?.Stop();
             _timelineTimer.Stop();
-            _visualizerTimer.Stop();
+            _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
             _autoDismissTimer.Stop();
             _copyFeedbackTimer.Stop();
         };
@@ -223,7 +220,13 @@ public partial class FlyoutWindow : Window
     internal Border LyricsPanelElement => LyricsPanel;
     internal Border HistoryPanelElement => HistoryPanel;
     internal ContextMenu? SleepTimerMenuElement => SleepTimerBtn.ContextMenu;
+    internal ContextMenu FlyoutContextMenuElement => FlyoutContextMenu;
+    internal Border FlyoutEqBadgeElement => FlyoutEqBadge;
+    internal Canvas FlyoutVisualizerCanvasElement => FlyoutVisualizerCanvas;
+    internal Rectangle[] FlyoutVisualizerBarsForTest => _visualizerBars;
     internal bool IsCompactFloatingForTest => _isCompactFloating;
+
+    internal void OpenFlyoutContextMenuForTest() => FlyoutContextMenu_Opened(FlyoutContextMenu, new RoutedEventArgs());
 
     internal void ToggleLyricsForTest() => LyricsToggle_Click(LyricsToggleBtn, new RoutedEventArgs());
     internal void ToggleHistoryForTest() => HistoryToggle_Click(HistoryBtn, new RoutedEventArgs());
@@ -449,13 +452,20 @@ public partial class FlyoutWindow : Window
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
     }
 
-    public void HideFlyout()
+    private void CloseChildMenus()
     {
-        if (_isFloatingMode) return;
+        FlyCtxSleepTimer.IsSubmenuOpen = false;
+        if (FlyoutContextMenu.IsOpen) FlyoutContextMenu.IsOpen = false;
         if (SleepTimerBtn.ContextMenu is { IsOpen: true } sleepMenu) sleepMenu.IsOpen = false;
         if (AudioOutputBtn.ContextMenu is { IsOpen: true } audioMenu) audioMenu.IsOpen = false;
+    }
+
+    public void HideFlyout()
+    {
+        CloseChildMenus();
+        if (_isFloatingMode) return;
         _timelineTimer.Stop();
-        _visualizerTimer.Stop();
+        _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
         _autoDismissTimer.Stop();
         SeekPreviewBadge.Visibility = Visibility.Collapsed;
         CardBorder.BeginAnimation(OpacityProperty, null);
@@ -847,7 +857,8 @@ public partial class FlyoutWindow : Window
         CompactNextBtn.IsEnabled = _currentMedia.CanSkipNext;
         ShuffleBtn.IsEnabled = _currentMedia.CanShuffle;
         RepeatBtn.IsEnabled = _currentMedia.CanRepeat;
-        if (_currentMedia.IsPlaying)
+        bool showFlyoutEq = _currentMedia.IsPlaying && !_settingsService.Current.EnableVisualizer;
+        if (showFlyoutEq)
         {
             FlyoutEqBadge.Visibility = Visibility.Visible;
             _flyoutEqStoryboard?.Begin(this, isControllable: true);
@@ -873,26 +884,27 @@ public partial class FlyoutWindow : Window
                          && _currentMedia.IsPlaying;
 
         FlyoutVisualizerCanvas.Visibility = shouldRun ? Visibility.Visible : Visibility.Collapsed;
+        FlyoutVisualizerCanvas.Opacity = _settingsService.Current.VisualizerMode == VisualizerStyle.SubtleGlow ? 0.45 : 0.88;
 
         if (shouldRun)
         {
-            if (!_visualizerTimer.IsEnabled) _visualizerTimer.Start();
+            _visualizerService.RegisterConsumer(RenderVisualizerFrame);
         }
-        else if (_visualizerTimer.IsEnabled)
+        else
         {
-            _visualizerTimer.Stop();
+            _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
         }
     }
 
-    private void RenderVisualizerFrame()
+    private void RenderVisualizerFrame(float[] levels)
     {
         double w = FlyoutVisualizerCanvas.ActualWidth;
         double h = FlyoutVisualizerCanvas.ActualHeight;
         if (w <= 20 || h <= 4 || _palette is null) return;
 
-        _visualizerService.CopyLevels(_bandLevels);
-        var mode = _settingsService.Current.VisualizerMode;
         int count = _visualizerBars.Length;
+        if (levels.Length < count) return;
+        var mode = _settingsService.Current.VisualizerMode;
         double gap = 4;
         double barW = Math.Max(3, (w - gap * (count - 1)) / count);
 
@@ -906,7 +918,7 @@ public partial class FlyoutWindow : Window
         var visBrush = GetVisualizerBrush(_palette.AccentColor);
         for (int i = 0; i < count; i++)
         {
-            double barH = Math.Max(2.5, _bandLevels[i] * h);
+            double barH = SpectrumAnalyzer.ComputeBarHeight(levels[i], h, minBarHeight: 2.0, verticalPadding: 2.0);
             var bar = _visualizerBars[i];
 
             if (layoutChanged)
@@ -925,7 +937,7 @@ public partial class FlyoutWindow : Window
             {
                 _lastBarHeights[i] = barH;
                 bar.Height = barH;
-                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH);
+                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH - 1.0);
             }
         }
     }
@@ -1231,6 +1243,7 @@ public partial class FlyoutWindow : Window
                 item.Click += (_, _) =>
                 {
                     _volumeService.SetDefaultOutputDevice(deviceId);
+                    _visualizerService.RestartCapture();
                     RefreshVolumeFromSystem();
                 };
                 menu.Items.Add(item);
@@ -1703,4 +1716,83 @@ public partial class FlyoutWindow : Window
         if (!_isFloatingMode) HideFlyout();
         _openSettings();
     }
+
+    private void FlyoutContextMenu_Opened(object sender, RoutedEventArgs e)
+    {
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        FlyCtxPlayPause.Header = _currentMedia.IsPlaying
+            ? (tr ? "Duraklat" : "Pause")
+            : (tr ? "Oynat" : "Play");
+        FlyCtxPlayPause.IsEnabled = _currentMedia.HasSession;
+        FlyCtxPrev.Header = tr ? "Önceki" : "Previous";
+        FlyCtxPrev.IsEnabled = _currentMedia.HasSession && _currentMedia.CanSkipPrevious;
+        FlyCtxNext.Header = tr ? "Sonraki" : "Next";
+        FlyCtxNext.IsEnabled = _currentMedia.HasSession && _currentMedia.CanSkipNext;
+        FlyCtxSwitchSource.Header = tr
+            ? $"Kaynak Değiştir ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})"
+            : $"Switch Source ({_currentMedia.ActiveSessionIndex + 1}/{_currentMedia.SessionCount})";
+        FlyCtxSwitchSource.Visibility = _currentMedia.SessionCount > 1 ? Visibility.Visible : Visibility.Collapsed;
+        FlyCtxCopyTrack.Header = tr ? "Şarkı Bilgisini Kopyala" : "Copy Track Info";
+        FlyCtxCopyTrack.IsEnabled = _currentMedia.HasTitle;
+
+        string min = tr ? "dk" : "min";
+        FlyCtxSleepTimer.Header = _sleepTimerService.IsActive
+            ? (tr ? $"Uyku Zamanlayıcı ({_sleepTimerService.FormattedRemaining})" : $"Sleep Timer ({_sleepTimerService.FormattedRemaining})")
+            : (tr ? "Uyku Zamanlayıcı" : "Sleep Timer");
+        FlyCtxSleep15.Header = $"15 {min}";
+        FlyCtxSleep30.Header = $"30 {min}";
+        FlyCtxSleep45.Header = $"45 {min}";
+        FlyCtxSleep60.Header = $"60 {min}";
+        FlyCtxSleepCancel.Header = tr ? "İptal" : "Cancel";
+        FlyCtxSleepCancel.IsEnabled = _sleepTimerService.IsActive;
+
+        FlyCtxCompactFloat.Header = tr ? "Mini Yüzer Mod" : "Compact Mini-Float";
+        FlyCtxCompactFloat.IsChecked = _isCompactFloating;
+        FlyCtxCompactFloat.Visibility = _isFloatingMode ? Visibility.Visible : Visibility.Collapsed;
+
+        FlyCtxTaskbarLyrics.Header = tr ? "Görev Çubuğunda Şarkı Sözü" : "Taskbar Lyrics";
+        FlyCtxTaskbarLyrics.IsChecked = _settingsService.Current.EnableSyncedLyrics && _settingsService.Current.ShowLyricsOnTaskbar;
+
+        FlyCtxOpenApp.Header = _currentMedia.HasSession
+            ? (tr ? $"{_currentMedia.SourceDisplayName} Uygulamasını Aç" : $"Open {_currentMedia.SourceDisplayName}")
+            : (tr ? "Uygulamayı Aç" : "Open App");
+        FlyCtxOpenApp.IsEnabled = _currentMedia.HasSession;
+
+        FlyCtxDockToggle.Header = _isFloatingMode
+            ? (tr ? "Görev Çubuğuna Geri Sabitle" : "Dock back to taskbar")
+            : (tr ? "Yüzer Pencereye Ayır" : "Detach to Floating Window");
+
+        FlyCtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
+        FlyCtxExit.Header = tr ? "Çıkış" : "Exit";
+        FlyCtxExit.Visibility = _exitApp is not null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FlyoutContextMenu_Closed(object sender, RoutedEventArgs e)
+    {
+        FlyCtxSleepTimer.IsSubmenuOpen = false;
+    }
+
+    private async void FlyCtxPlayPause_Click(object sender, RoutedEventArgs e) => await _mediaService.TogglePlayPauseAsync();
+    private async void FlyCtxPrev_Click(object sender, RoutedEventArgs e) => await _mediaService.PreviousAsync();
+    private async void FlyCtxNext_Click(object sender, RoutedEventArgs e) => await _mediaService.NextAsync();
+    private async void FlyCtxSwitchSource_Click(object sender, RoutedEventArgs e) => await _mediaService.SwitchSessionAsync(1);
+    private void FlyCtxCopyTrack_Click(object sender, RoutedEventArgs e) => CopyTrackBtn_Click(sender, e);
+    private void FlyCtxSleepPreset_Click(object sender, RoutedEventArgs e) => SleepPreset_Click(sender, e);
+    private void FlyCtxSleepCancel_Click(object sender, RoutedEventArgs e) => SleepCancel_Click(sender, e);
+    private void FlyCtxCompactFloat_Click(object sender, RoutedEventArgs e) => CompactToggle_Click(sender, e);
+
+    private void FlyCtxTaskbarLyrics_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Update(s =>
+        {
+            bool enable = !(s.EnableSyncedLyrics && s.ShowLyricsOnTaskbar);
+            s.ShowLyricsOnTaskbar = enable;
+            if (enable) s.EnableSyncedLyrics = true;
+        });
+    }
+
+    private void FlyCtxOpenApp_Click(object sender, RoutedEventArgs e) => OpenApp_Click(sender, e);
+    private void FlyCtxDockToggle_Click(object sender, RoutedEventArgs e) => FloatToggle_Click(sender, e);
+    private void FlyCtxSettings_Click(object sender, RoutedEventArgs e) => Settings_Click(sender, e);
+    private void FlyCtxExit_Click(object sender, RoutedEventArgs e) => _exitApp?.Invoke();
 }

@@ -16,7 +16,38 @@
         KeyDown="Window_KeyDown"
         MouseEnter="Window_MouseEnter"
         MouseLeave="Window_MouseLeave"
+        ContextMenuService.Placement="MousePoint"
         FontFamily="{DynamicResource UiFont}">
+
+    <Window.ContextMenu>
+        <ContextMenu x:Name="FlyoutContextMenu"
+                     Style="{StaticResource FluentContextMenu}"
+                     Placement="MousePoint"
+                     Opened="FlyoutContextMenu_Opened"
+                     Closed="FlyoutContextMenu_Closed">
+            <MenuItem x:Name="FlyCtxPlayPause" Style="{StaticResource FluentMenuItem}" Header="Oynat / Duraklat" Click="FlyCtxPlayPause_Click" />
+            <MenuItem x:Name="FlyCtxPrev" Style="{StaticResource FluentMenuItem}" Header="Önceki" Click="FlyCtxPrev_Click" />
+            <MenuItem x:Name="FlyCtxNext" Style="{StaticResource FluentMenuItem}" Header="Sonraki" Click="FlyCtxNext_Click" />
+            <Separator Style="{StaticResource FluentMenuSeparator}" />
+            <MenuItem x:Name="FlyCtxSwitchSource" Style="{StaticResource FluentMenuItem}" Header="Kaynak Değiştir" Click="FlyCtxSwitchSource_Click" />
+            <MenuItem x:Name="FlyCtxCopyTrack" Style="{StaticResource FluentMenuItem}" Header="Şarkı Bilgisini Kopyala" Click="FlyCtxCopyTrack_Click" />
+            <MenuItem x:Name="FlyCtxSleepTimer" Style="{StaticResource FluentMenuItem}" Header="Uyku Zamanlayıcı">
+                <MenuItem x:Name="FlyCtxSleep15" Style="{StaticResource FluentMenuItem}" Header="15 dk" Click="FlyCtxSleepPreset_Click" Tag="15" />
+                <MenuItem x:Name="FlyCtxSleep30" Style="{StaticResource FluentMenuItem}" Header="30 dk" Click="FlyCtxSleepPreset_Click" Tag="30" />
+                <MenuItem x:Name="FlyCtxSleep45" Style="{StaticResource FluentMenuItem}" Header="45 dk" Click="FlyCtxSleepPreset_Click" Tag="45" />
+                <MenuItem x:Name="FlyCtxSleep60" Style="{StaticResource FluentMenuItem}" Header="60 dk" Click="FlyCtxSleepPreset_Click" Tag="60" />
+                <Separator Style="{StaticResource FluentMenuSeparator}" />
+                <MenuItem x:Name="FlyCtxSleepCancel" Style="{StaticResource FluentMenuItem}" Header="İptal" Click="FlyCtxSleepCancel_Click" />
+            </MenuItem>
+            <MenuItem x:Name="FlyCtxCompactFloat" Style="{StaticResource FluentMenuItem}" Header="Mini Yüzer Mod" IsCheckable="True" Click="FlyCtxCompactFloat_Click" Visibility="Collapsed" />
+            <MenuItem x:Name="FlyCtxTaskbarLyrics" Style="{StaticResource FluentMenuItem}" Header="Görev Çubuğunda Şarkı Sözü" IsCheckable="True" Click="FlyCtxTaskbarLyrics_Click" />
+            <MenuItem x:Name="FlyCtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="FlyCtxOpenApp_Click" />
+            <MenuItem x:Name="FlyCtxDockToggle" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="FlyCtxDockToggle_Click" />
+            <Separator Style="{StaticResource FluentMenuSeparator}" />
+            <MenuItem x:Name="FlyCtxSettings" Style="{StaticResource FluentMenuItem}" Header="Ayarlar..." Click="FlyCtxSettings_Click" />
+            <MenuItem x:Name="FlyCtxExit" Style="{StaticResource FluentMenuItem}" Header="Çıkış" Click="FlyCtxExit_Click" />
+        </ContextMenu>
+    </Window.ContextMenu>
 
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="0"

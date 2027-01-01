@@ -96,7 +96,8 @@ public partial class App : Application
                 _sleepTimerService,
                 OpenSettings,
                 ToggleFloatingMode,
-                _historyService);
+                _historyService,
+                ExitApplication);
 
             _volumeService.MasterVolumeChanged += (_, args) =>
             {

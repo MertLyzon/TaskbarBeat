@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using NAudio.Wave;
 
 namespace TaskbarBeat.Services;
@@ -10,9 +11,13 @@ public sealed class AudioVisualizerService : IDisposable
     private readonly float[] _latestBands = new float[SpectrumAnalyzer.DefaultBandCount];
     private readonly float[] _smoothedBands = new float[SpectrumAnalyzer.DefaultBandCount];
     private readonly float[] _monoBuffer = new float[SpectrumAnalyzer.FftSize * 4];
+    private readonly float[] _sharedFrame = new float[SpectrumAnalyzer.DefaultBandCount];
+    private readonly List<Action<float[]>> _consumers = [];
 
+    private DispatcherTimer? _frameTimer;
     private WasapiLoopbackCapture? _capture;
     private CancellationTokenSource? _reconnectCts;
+    private long _lastAudioTickMs;
     private double _sensitivity = 1.25;
     private int _reconnectAttempts;
     private bool _enabled;
@@ -20,6 +25,77 @@ public sealed class AudioVisualizerService : IDisposable
     private bool _disposed;
 
     public int BandCount => _latestBands.Length;
+    public int ActiveConsumerCount => _consumers.Count;
+
+    public void RegisterConsumer(Action<float[]> onFrame)
+    {
+        if (_disposed || onFrame is null) return;
+        if (!_consumers.Contains(onFrame))
+        {
+            _consumers.Add(onFrame);
+        }
+
+        if (_frameTimer is null)
+        {
+            _frameTimer = new DispatcherTimer(DispatcherPriority.Render, Dispatcher.CurrentDispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(33) // ~30 fps shared clock for all visualizer views
+            };
+            _frameTimer.Tick += OnFrameTimerTick;
+        }
+
+        if (!_frameTimer.IsEnabled)
+        {
+            _frameTimer.Start();
+        }
+    }
+
+    public void UnregisterConsumer(Action<float[]> onFrame)
+    {
+        _consumers.Remove(onFrame);
+        if (_consumers.Count == 0 && _frameTimer is not null)
+        {
+            try { _frameTimer.Stop(); } catch { }
+        }
+    }
+
+    internal void DispatchTestFrame(float[] levels)
+    {
+        if (levels is null) return;
+        for (int i = 0; i < _consumers.Count; i++)
+        {
+            _consumers[i](levels);
+        }
+    }
+
+    private void OnFrameTimerTick(object? sender, EventArgs e)
+    {
+        if (_consumers.Count == 0)
+        {
+            _frameTimer?.Stop();
+            return;
+        }
+
+        StepFrame(_sharedFrame);
+        for (int i = 0; i < _consumers.Count; i++)
+        {
+            _consumers[i](_sharedFrame);
+        }
+    }
+
+    public void RestartCapture()
+    {
+        bool shouldRestart;
+        lock (_sync)
+        {
+            shouldRestart = !_disposed && _enabled && _isPlaying;
+            _reconnectAttempts = 0;
+        }
+
+        if (!shouldRestart) return;
+        StopCapture(disposeAsync: true);
+        EnsureStarted();
+    }
 
     public void Configure(bool enabled, bool isPlaying, double sensitivity)
     {
@@ -53,7 +129,16 @@ public sealed class AudioVisualizerService : IDisposable
     {
         lock (_sync)
         {
-            if (_capture is null)
+            int count = Math.Min(destination.Length, _latestBands.Length);
+            _latestBands.AsSpan(0, count).CopyTo(destination);
+        }
+    }
+
+    public void StepFrame(Span<float> destination)
+    {
+        lock (_sync)
+        {
+            if (_capture is null || (Environment.TickCount64 - _lastAudioTickMs) > 90)
             {
                 SpectrumAnalyzer.DecayToZero(_latestBands, _smoothedBands);
             }
@@ -183,6 +268,7 @@ public sealed class AudioVisualizerService : IDisposable
         {
             if (_disposed || !ReferenceEquals(sender, _capture)) return;
             _reconnectAttempts = 0;
+            _lastAudioTickMs = Environment.TickCount64;
 
             int framesToRead = Math.Min(totalFrames, _monoBuffer.Length);
             int startFrame = totalFrames - framesToRead;
@@ -217,6 +303,13 @@ public sealed class AudioVisualizerService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _consumers.Clear();
+        if (_frameTimer is not null)
+        {
+            try { _frameTimer.Stop(); } catch { }
+            _frameTimer.Tick -= OnFrameTimerTick;
+            _frameTimer = null;
+        }
         CancelReconnect();
         StopCapture(disposeAsync: false);
     }

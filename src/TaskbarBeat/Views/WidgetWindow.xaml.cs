@@ -47,10 +47,8 @@ public partial class WidgetWindow : Window
     private readonly string? _boundMonitorDevice;
 
     private readonly DispatcherTimer _progressTimer;
-    private readonly DispatcherTimer _visualizerTimer;
     private readonly Rectangle[] _visualizerBars;
     private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
-    private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
     private double _lastVisCanvasWidth = -1;
     private double _lastProgressWidth = -1;
     private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
@@ -143,12 +141,6 @@ public partial class WidgetWindow : Window
         };
         _progressTimer.Tick += (_, _) => UpdateProgressBar();
 
-        _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
-        {
-            Interval = TimeSpan.FromMilliseconds(40) // ~25 fps only while playing & visible
-        };
-        _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
-
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -168,6 +160,8 @@ public partial class WidgetWindow : Window
     internal StackPanel AlwaysControlsElement => AlwaysControlsPanel;
     internal Grid ProgressHostElement => ProgressHost;
     internal Canvas VisualizerCanvasElement => VisualizerCanvas;
+    internal Border EqBadgeElement => EqBadge;
+    internal Rectangle[] VisualizerBarsForTest => _visualizerBars;
     internal TextBlock ArtistTextElement => ArtistText;
     internal MenuItem CtxTaskbarLyricsElement => CtxTaskbarLyrics;
     internal ContextMenu WidgetContextMenuElement => WidgetContextMenu;
@@ -454,7 +448,7 @@ public partial class WidgetWindow : Window
     {
         DismissContextMenu();
         _progressTimer.Stop();
-        _visualizerTimer.Stop();
+        _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
         _eqStoryboard?.Stop();
         StopMarquee();
         _taskbarTracker.ForgetWindow(_hwnd);
@@ -610,7 +604,8 @@ public partial class WidgetWindow : Window
         HoverPlayPauseBtn.IsEnabled = info.CanPlayPause;
         AlwaysPlayPauseBtn.IsEnabled = info.CanPlayPause;
 
-        if (info.IsPlaying)
+        bool showEqBadge = info.IsPlaying && activeLayout == WidgetLayoutStyle.ArtOnly;
+        if (showEqBadge)
         {
             EqBadge.Visibility = Visibility.Visible;
             _eqStoryboard?.Begin(this, isControllable: true);
@@ -648,27 +643,27 @@ public partial class WidgetWindow : Window
 
         if (shouldRun)
         {
-            if (!_visualizerTimer.IsEnabled) _visualizerTimer.Start();
+            _visualizerService.RegisterConsumer(RenderVisualizerFrame);
         }
-        else if (_visualizerTimer.IsEnabled)
+        else
         {
-            _visualizerTimer.Stop();
+            _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
         }
     }
 
-    private void RenderVisualizerFrame()
+    private void RenderVisualizerFrame(float[] levels)
     {
         double w = VisualizerCanvas.ActualWidth;
         double h = VisualizerCanvas.ActualHeight;
         if (w <= 40 || h <= 6) return;
 
-        _visualizerService.CopyLevels(_bandLevels);
+        int count = _visualizerBars.Length;
+        if (levels.Length < count) return;
         var mode = _settingsService.Current.VisualizerMode;
 
         // Place spectrum across the text area to the right of the album art
         double startX = 42;
         double usableW = Math.Max(40, w - startX - 8);
-        int count = _visualizerBars.Length;
         double gap = 3;
         double barW = Math.Max(2.5, (usableW - gap * (count - 1)) / count);
 
@@ -682,8 +677,7 @@ public partial class WidgetWindow : Window
         var visBrush = GetVisualizerBrush(_currentPalette.AccentColor);
         for (int i = 0; i < count; i++)
         {
-            float level = _bandLevels[i];
-            double barH = Math.Max(2, level * (h - 6));
+            double barH = SpectrumAnalyzer.ComputeBarHeight(levels[i], h, minBarHeight: 2.0, verticalPadding: 6.0);
             var bar = _visualizerBars[i];
 
             if (layoutChanged)
@@ -1131,7 +1125,7 @@ public partial class WidgetWindow : Window
                     AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
                     SyncProgressTimer();
                     SyncVisualizerTimer();
-                    if (_currentMedia.HasSession && _currentMedia.IsPlaying)
+                    if (_currentMedia.HasSession && _currentMedia.IsPlaying && GetActiveLayout(settings) == WidgetLayoutStyle.ArtOnly)
                     {
                         _eqStoryboard?.Begin(this, isControllable: true);
                     }

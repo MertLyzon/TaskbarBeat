@@ -3382,11 +3382,11 @@ public sealed class CoreLogicTests
                 var menu = widget.WidgetContextMenuElement;
 
                 Assert.False(menu.HasDropShadow);
-                Assert.Equal(PlacementMode.Top, menu.Placement);
-                Assert.Equal(-10.0, menu.HorizontalOffset);
+                Assert.Equal(PlacementMode.MousePoint, menu.Placement);
+                Assert.Equal(0.0, menu.HorizontalOffset);
                 Assert.Equal(0.0, menu.VerticalOffset);
-                Assert.Equal(PlacementMode.Top, System.Windows.Controls.ContextMenuService.GetPlacement(widget));
-                Assert.Equal(-10.0, System.Windows.Controls.ContextMenuService.GetHorizontalOffset(widget));
+                Assert.Equal(PlacementMode.MousePoint, System.Windows.Controls.ContextMenuService.GetPlacement(widget));
+                Assert.Equal(0.0, System.Windows.Controls.ContextMenuService.GetHorizontalOffset(widget));
                 Assert.Equal(0.0, System.Windows.Controls.ContextMenuService.GetVerticalOffset(widget));
 
                 widget.Close();
@@ -3505,6 +3505,247 @@ public sealed class CoreLogicTests
                 Assert.False(flyout.SleepTimerMenuElement.IsOpen);
 
                 flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_ContextMenu_WorksInFloatingAndCompactModesAndClosesOnDeactivate()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutFloatCtx_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.IsFloatingMode = true;
+                    s.Language = AppLanguage.Turkish;
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { }, exitApp: () => { });
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                flyout.SyncFloatingState(settings.Current, new Rect(-20000, -20000, 248, 40), new Rect(-20000, -20000, 1920, 1040), palette);
+
+                var menu = flyout.FlyoutContextMenuElement;
+                Assert.NotNull(menu);
+                Assert.False(menu.HasDropShadow);
+                Assert.Equal(PlacementMode.MousePoint, menu.Placement);
+
+                menu.IsOpen = true;
+                FlushDispatcher();
+                Assert.True(menu.IsOpen);
+
+                var dockItem = menu.Items.OfType<System.Windows.Controls.MenuItem>().First(m => m.Name == "FlyCtxDockToggle");
+                var compactItem = menu.Items.OfType<System.Windows.Controls.MenuItem>().First(m => m.Name == "FlyCtxCompactFloat");
+                Assert.Equal("Görev Çubuğuna Geri Sabitle", dockItem.Header);
+                Assert.Equal(Visibility.Visible, compactItem.Visibility);
+
+                // Even in floating mode, HideFlyout/closing clears open child menus cleanly
+                flyout.HideFlyout();
+                FlushDispatcher();
+                Assert.False(menu.IsOpen);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_EqBadge_OnlyVisibleInArtOnlyModeWhilePlaying()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_EqBadge_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                widget.Show();
+
+                MediaSessionInfo MakeMedia(bool playing) => MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Song",
+                    Artist = "Artist",
+                    IsPlaying = playing,
+                    LastUpdatedTime = DateTimeOffset.UtcNow
+                };
+
+                // Standard playing -> EqBadge hidden
+                settings.Update(s => s.WidgetLayout = WidgetLayoutStyle.Standard);
+                widget.ApplyMediaForTest(MakeMedia(playing: true));
+                FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, widget.EqBadgeElement.Visibility);
+
+                // CompactSingleLine playing -> EqBadge hidden
+                settings.Update(s => s.WidgetLayout = WidgetLayoutStyle.CompactSingleLine);
+                widget.ApplyMediaForTest(MakeMedia(playing: true));
+                FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, widget.EqBadgeElement.Visibility);
+
+                // ArtOnly playing -> EqBadge visible at bottom-right of album cover
+                settings.Update(s => s.WidgetLayout = WidgetLayoutStyle.ArtOnly);
+                widget.ApplyMediaForTest(MakeMedia(playing: true));
+                FlushDispatcher();
+                Assert.Equal(Visibility.Visible, widget.EqBadgeElement.Visibility);
+                Assert.Equal(HorizontalAlignment.Right, widget.EqBadgeElement.HorizontalAlignment);
+                Assert.Equal(VerticalAlignment.Bottom, widget.EqBadgeElement.VerticalAlignment);
+
+                // ArtOnly paused -> EqBadge hidden
+                widget.ApplyMediaForTest(MakeMedia(playing: false));
+                Assert.Equal(Visibility.Collapsed, widget.EqBadgeElement.Visibility);
+
+                // Flyout: EqBadge hidden when live visualizer is enabled, visible when disabled
+                settings.Update(s => s.EnableVisualizer = true);
+                flyout.ApplyMediaForTest(MakeMedia(playing: true));
+                FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, flyout.FlyoutEqBadgeElement.Visibility);
+
+                settings.Update(s => s.EnableVisualizer = false);
+                FlushDispatcher();
+                Assert.Equal(Visibility.Visible, flyout.FlyoutEqBadgeElement.Visibility);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void AudioVisualizer_WidgetAndFlyout_ReceiveIdenticalSynchronizedNormalizedFrames()
+    {
+        // 1. Pure linear scaling parity check across low/mid/peak levels
+        foreach (float level in new[] { 0.05f, 0.42f, 1.0f })
+        {
+            double widgetH = SpectrumAnalyzer.ComputeBarHeight(level, canvasHeight: 38.0, minBarHeight: 2.0, verticalPadding: 6.0);
+            double flyoutH = SpectrumAnalyzer.ComputeBarHeight(level, canvasHeight: 20.0, minBarHeight: 2.0, verticalPadding: 2.0);
+            double widgetNorm = (widgetH - 2.0) / (38.0 - 6.0 - 2.0);
+            double flyoutNorm = (flyoutH - 2.0) / (20.0 - 2.0 - 2.0);
+            Assert.Equal(level, widgetNorm, precision: 3);
+            Assert.Equal(widgetNorm, flyoutNorm, precision: 3);
+        }
+
+        // 2. Shared-clock broadcast parity across real STA WidgetWindow + FlyoutWindow
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_VisSync_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.EnableVisualizer = true;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                    s.VisualizerMode = VisualizerStyle.Bars;
+                });
+
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                var playing = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Sync Track",
+                    Artist = "Tester",
+                    IsPlaying = true,
+                    LastUpdatedTime = DateTimeOffset.UtcNow
+                };
+
+                widget.Show();
+                widget.SetSettingsPreviewActive(true);
+                widget.ApplyMediaForTest(playing);
+                widget.UpdateLayout();
+
+                flyout.ApplyPalette(palette);
+                flyout.Show();
+                flyout.ApplyMediaForTest(playing);
+                flyout.UpdateLayout();
+
+                Assert.Equal(2, viz.ActiveConsumerCount);
+
+                float[] testFrame = [0.05f, 0.15f, 0.30f, 0.50f, 0.72f, 0.90f, 1.00f, 0.80f, 0.60f, 0.40f, 0.22f, 0.08f];
+                viz.DispatchTestFrame(testFrame);
+
+                double wUsable = widget.VisualizerCanvasElement.ActualHeight - 6.0 - 2.0;
+                double fUsable = flyout.FlyoutVisualizerCanvasElement.ActualHeight - 2.0 - 2.0;
+                Assert.True(wUsable > 5 && fUsable > 5);
+
+                for (int i = 0; i < testFrame.Length; i++)
+                {
+                    double wNorm = (widget.VisualizerBarsForTest[i].Height - 2.0) / wUsable;
+                    double fNorm = (flyout.FlyoutVisualizerBarsForTest[i].Height - 2.0) / fUsable;
+                    Assert.True(Math.Abs(wNorm - fNorm) <= 0.02, $"Band {i} diverged: widget={wNorm:F3}, flyout={fNorm:F3}");
+                }
+
+                widget.Close();
+                flyout.Close();
+                Assert.Equal(0, viz.ActiveConsumerCount);
             });
         }
         finally

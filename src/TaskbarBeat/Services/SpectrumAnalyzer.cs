@@ -73,6 +73,17 @@ public static class SpectrumAnalyzer
         }
     }
 
+    public static double ComputeBarHeight(
+        float level,
+        double canvasHeight,
+        double minBarHeight,
+        double verticalPadding = 0)
+    {
+        double usable = Math.Max(minBarHeight, canvasHeight - verticalPadding);
+        double clamped = Math.Clamp(level, 0f, 1f);
+        return minBarHeight + clamped * (usable - minBarHeight);
+    }
+
     public static void DecayToZero(Span<float> targetBands, Span<float> previousBands)
     {
         for (int i = 0; i < targetBands.Length; i++)
