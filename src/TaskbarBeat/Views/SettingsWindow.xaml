@@ -37,7 +37,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="TaskbarBeat" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource FluentTextPrimary}" />
-                        <TextBlock Text="v2.5.2 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
+                        <TextBlock Text="v2.6.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -141,7 +141,7 @@
 
                         <Border x:Name="TipCard" CornerRadius="10" Padding="14,11" BorderThickness="1" BorderBrush="{DynamicResource FluentBorder}" Margin="0,0,0,12">
                             <TextBlock x:Name="TipText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}"
-                                       Text="TaskbarBeat v2.4 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, uyku zamanlayıcısı, tek tıkla kaynak geçişi, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir." />
+                                       Text="TaskbarBeat v2.6 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, akıllı oturum geçişi, uyku zamanlayıcısı, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir." />
                         </Border>
 
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,12" Margin="0,0,0,12">
@@ -152,7 +152,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.5.2" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.6.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
                             </Grid>

@@ -15,6 +15,10 @@ namespace TaskbarBeat.Views;
 
 public partial class FlyoutWindow : Window
 {
+    private static readonly SolidColorBrush AcrylicDarkTintBrush = CreateFrozenBrush(Color.FromArgb(0xB8, 0x18, 0x18, 0x1C));
+    private static readonly SolidColorBrush AcrylicLightTintBrush = CreateFrozenBrush(Color.FromArgb(0xCC, 0xF8, 0xF8, 0xFB));
+
+    private readonly ControlTemplate _pillButtonTemplate = CreatePillButtonTemplate();
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
     private readonly AudioVisualizerService _visualizerService;
@@ -28,6 +32,7 @@ public partial class FlyoutWindow : Window
     private readonly DispatcherTimer _autoDismissTimer;
     private readonly DispatcherTimer _copyFeedbackTimer;
     private readonly Rectangle[] _visualizerBars;
+    private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
     private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
 
     private MediaSessionInfo _currentMedia = MediaSessionInfo.Empty;
@@ -35,6 +40,12 @@ public partial class FlyoutWindow : Window
     private WidgetPalette? _palette;
     private LinearGradientBrush? _cachedVisualizerBrush;
     private Color _cachedVisualizerAccent;
+    private string _lastAppliedPaletteKey = string.Empty;
+    private string _lastBackdropKey = string.Empty;
+    private string _lastSourcePillsKey = string.Empty;
+    private bool _backdropDirty = true;
+    private double _lastVisCanvasWidth = -1;
+    private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
     private Rect _lastAnchorDipRect;
     private Rect _lastWorkAreaDipRect;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
@@ -45,6 +56,14 @@ public partial class FlyoutWindow : Window
     private bool _isDraggingSlider;
     private double _pendingSeekRatio;
     private bool _updatingVolumeProgrammatically;
+    internal int PaletteApplyCountForTest { get; private set; }
+
+    private static SolidColorBrush CreateFrozenBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
 
     public FlyoutWindow(
         MediaService mediaService,
@@ -91,7 +110,7 @@ public partial class FlyoutWindow : Window
 
         _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(33)
+            Interval = TimeSpan.FromMilliseconds(40)
         };
         _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
 
@@ -290,6 +309,18 @@ public partial class FlyoutWindow : Window
 
         if (IsVisible)
         {
+            bool differentMonitorOrSlot = Math.Abs(_lastAnchorDipRect.Left - widgetAnchorDipRect.Left) > 80
+                                          || Math.Abs(_lastAnchorDipRect.Top - widgetAnchorDipRect.Top) > 80;
+            if (differentMonitorOrSlot)
+            {
+                _lastAnchorDipRect = widgetAnchorDipRect;
+                _lastWorkAreaDipRect = monitorWorkAreaDipRect;
+                ApplyPalette(palette);
+                PositionDockedAboveWidget(widgetAnchorDipRect, monitorWorkAreaDipRect);
+                Activate();
+                return;
+            }
+
             HideFlyout();
             return;
         }
@@ -369,80 +400,99 @@ public partial class FlyoutWindow : Window
     public void ApplyPalette(WidgetPalette palette)
     {
         _palette = palette;
-        ApplyBackdrop(palette);
+        string paletteKey = $"{(palette.IsDark ? 'D' : 'L')}|{palette.AccentColor}|{(_controlAppVolume ? 'A' : 'S')}";
 
-        DragHandle.Background = palette.SecondaryTextBrush;
-
-        var radial = new RadialGradientBrush
+        if (!string.Equals(paletteKey, _lastAppliedPaletteKey, StringComparison.Ordinal))
         {
-            GradientOrigin = new Point(0.15, 0.1),
-            Center = new Point(0.15, 0.1),
-            RadiusX = 0.85,
-            RadiusY = 0.85
-        };
-        Color ac = palette.AccentColor;
-        radial.GradientStops.Add(new GradientStop(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x24, ac.R, ac.G, ac.B), 0));
-        radial.GradientStops.Add(new GradientStop(Color.FromArgb(0, ac.R, ac.G, ac.B), 1));
-        radial.Freeze();
-        AmbientTint.Background = radial;
+            _lastAppliedPaletteKey = paletteKey;
+            PaletteApplyCountForTest++;
 
-        SourceBadge.Background = palette.BadgeBackgroundBrush;
-        SourceSegmentBorder.Background = palette.BadgeBackgroundBrush;
-        SourceSegmentBorder.BorderBrush = palette.BorderBrush;
-        SourceDot.Fill = palette.AccentBrush;
-        SourceText.Foreground = palette.PrimaryTextBrush;
-        SwitchCountText.Foreground = palette.SecondaryTextBrush;
+            DragHandle.Background = palette.SecondaryTextBrush;
 
-        FlyoutTitleText.Foreground = palette.PrimaryTextBrush;
-        FlyoutArtistText.Foreground = palette.SecondaryTextBrush;
-        FlyoutAlbumText.Foreground = palette.SecondaryTextBrush;
+            var radial = new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.15, 0.1),
+                Center = new Point(0.15, 0.1),
+                RadiusX = 0.85,
+                RadiusY = 0.85
+            };
+            Color ac = palette.AccentColor;
+            radial.GradientStops.Add(new GradientStop(Color.FromArgb(palette.IsDark ? (byte)0x38 : (byte)0x24, ac.R, ac.G, ac.B), 0));
+            radial.GradientStops.Add(new GradientStop(Color.FromArgb(0, ac.R, ac.G, ac.B), 1));
+            radial.Freeze();
+            AmbientTint.Background = radial;
 
-        CoverBorder.Background = palette.ArtFallbackBrush;
-        CoverFallbackIcon.Foreground = palette.SecondaryTextBrush;
+            SourceBadge.Background = palette.BadgeBackgroundBrush;
+            SourceSegmentBorder.Background = palette.BadgeBackgroundBrush;
+            SourceSegmentBorder.BorderBrush = palette.BorderBrush;
+            SourceDot.Fill = palette.AccentBrush;
+            SourceText.Foreground = palette.PrimaryTextBrush;
+            SwitchCountText.Foreground = palette.SecondaryTextBrush;
 
-        SeekSlider.Background = palette.ProgressTrackBrush;
-        SeekSlider.Tag = palette.AccentBrush;
-        VolumeSlider.Background = palette.ProgressTrackBrush;
-        VolumeSlider.Tag = palette.AccentBrush;
-        ElapsedText.Foreground = palette.SecondaryTextBrush;
-        DurationText.Foreground = palette.SecondaryTextBrush;
-        VolumePercentText.Foreground = palette.SecondaryTextBrush;
+            FlyoutTitleText.Foreground = palette.PrimaryTextBrush;
+            FlyoutArtistText.Foreground = palette.SecondaryTextBrush;
+            FlyoutAlbumText.Foreground = palette.SecondaryTextBrush;
 
-        PlayPauseBtn.Background = palette.AccentBrush;
+            CoverBorder.Background = palette.ArtFallbackBrush;
+            CoverFallbackIcon.Foreground = palette.SecondaryTextBrush;
 
-        ApplyIconBtnTheme(SwitchPrevBtn, palette);
-        ApplyIconBtnTheme(SwitchNextBtn, palette);
-        ApplyIconBtnTheme(SleepTimerBtn, palette);
-        ApplyIconBtnTheme(CopyTrackBtn, palette);
-        ApplyIconBtnTheme(LyricsToggleBtn, palette);
-        ApplyIconBtnTheme(FloatToggleBtn, palette);
-        ApplyIconBtnTheme(SettingsBtn, palette);
-        ApplyIconBtnTheme(SkipBackBtn, palette);
-        ApplyIconBtnTheme(SkipFwdBtn, palette);
-        ApplyIconBtnTheme(PrevBtn, palette);
-        ApplyIconBtnTheme(NextBtn, palette);
-        ApplyIconBtnTheme(MuteBtn, palette);
-        UpdateSleepTimerUi();
-        RebuildSourcePills();
-        LyricsPanel.Background = palette.BadgeBackgroundBrush;
-        LyricPrevText.Foreground = palette.SecondaryTextBrush;
-        LyricCurrText.Foreground = palette.AccentBrush;
-        LyricNextText.Foreground = palette.SecondaryTextBrush;
-        VolumeModeBadge.Background = palette.BadgeBackgroundBrush;
-        VolumeModeText.Foreground = _controlAppVolume ? palette.AccentBrush : palette.SecondaryTextBrush;
-        UpdateShuffleRepeatTheme();
+            SeekSlider.Background = palette.ProgressTrackBrush;
+            SeekSlider.Tag = palette.AccentBrush;
+            VolumeSlider.Background = palette.ProgressTrackBrush;
+            VolumeSlider.Tag = palette.AccentBrush;
+            ElapsedText.Foreground = palette.SecondaryTextBrush;
+            DurationText.Foreground = palette.SecondaryTextBrush;
+            VolumePercentText.Foreground = palette.SecondaryTextBrush;
+
+            PlayPauseBtn.Background = palette.AccentBrush;
+
+            ApplyIconBtnTheme(SwitchPrevBtn, palette);
+            ApplyIconBtnTheme(SwitchNextBtn, palette);
+            ApplyIconBtnTheme(SleepTimerBtn, palette);
+            ApplyIconBtnTheme(CopyTrackBtn, palette);
+            ApplyIconBtnTheme(LyricsToggleBtn, palette);
+            ApplyIconBtnTheme(FloatToggleBtn, palette);
+            ApplyIconBtnTheme(SettingsBtn, palette);
+            ApplyIconBtnTheme(SkipBackBtn, palette);
+            ApplyIconBtnTheme(SkipFwdBtn, palette);
+            ApplyIconBtnTheme(PrevBtn, palette);
+            ApplyIconBtnTheme(NextBtn, palette);
+            ApplyIconBtnTheme(MuteBtn, palette);
+            UpdateSleepTimerUi();
+            RebuildSourcePills();
+            LyricsPanel.Background = palette.BadgeBackgroundBrush;
+            LyricPrevText.Foreground = palette.SecondaryTextBrush;
+            LyricCurrText.Foreground = palette.AccentBrush;
+            LyricNextText.Foreground = palette.SecondaryTextBrush;
+            VolumeModeBadge.Background = palette.BadgeBackgroundBrush;
+            VolumeModeText.Foreground = _controlAppVolume ? palette.AccentBrush : palette.SecondaryTextBrush;
+            UpdateShuffleRepeatTheme();
+        }
+
+        if (IsVisible)
+        {
+            ApplyBackdrop(palette);
+        }
+        else
+        {
+            _backdropDirty = true;
+        }
     }
 
     private void ApplyBackdrop(WidgetPalette palette)
     {
+        string backdropKey = palette.IsDark ? "D" : "L";
+        if (!_backdropDirty && string.Equals(backdropKey, _lastBackdropKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         bool hasNative = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
+        _lastBackdropKey = backdropKey;
+        _backdropDirty = false;
         // Stronger tint keeps Acrylic frosted glass crisp & prevents background videos from shifting card color
         CardBorder.Background = hasNative
-            ? new SolidColorBrush(Color.FromArgb(
-                palette.IsDark ? (byte)0xB8 : (byte)0xCC,
-                palette.IsDark ? (byte)0x18 : (byte)0xF8,
-                palette.IsDark ? (byte)0x18 : (byte)0xF8,
-                palette.IsDark ? (byte)0x1C : (byte)0xFB))
+            ? (palette.IsDark ? AcrylicDarkTintBrush : AcrylicLightTintBrush)
             : palette.FlyoutBackgroundBrush;
     }
 
@@ -675,17 +725,37 @@ public partial class FlyoutWindow : Window
         double gap = 4;
         double barW = Math.Max(3, (w - gap * (count - 1)) / count);
 
+        bool layoutChanged = Math.Abs(w - _lastVisCanvasWidth) > 0.5 || mode != _lastVisMode;
+        if (layoutChanged)
+        {
+            _lastVisCanvasWidth = w;
+            _lastVisMode = mode;
+        }
+
         var visBrush = GetVisualizerBrush(_palette.AccentColor);
         for (int i = 0; i < count; i++)
         {
             double barH = Math.Max(2.5, _bandLevels[i] * h);
             var bar = _visualizerBars[i];
-            bar.Width = barW;
-            bar.Height = barH;
-            bar.Fill = visBrush;
-            bar.Opacity = 0.85;
-            Canvas.SetLeft(bar, i * (barW + gap));
-            Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH);
+
+            if (layoutChanged)
+            {
+                bar.Width = barW;
+                bar.Opacity = 0.85;
+                Canvas.SetLeft(bar, i * (barW + gap));
+            }
+
+            if (!ReferenceEquals(bar.Fill, visBrush))
+            {
+                bar.Fill = visBrush;
+            }
+
+            if (layoutChanged || Math.Abs(barH - _lastBarHeights[i]) >= 0.3)
+            {
+                _lastBarHeights[i] = barH;
+                bar.Height = barH;
+                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH);
+            }
         }
     }
 
@@ -718,6 +788,12 @@ public partial class FlyoutWindow : Window
 
         bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
         int count = _currentMedia.AvailableSources.Count;
+        string pillsKey = $"{string.Join('|', _currentMedia.AvailableSources)}#{_currentMedia.ActiveSessionIndex}#{(tr ? 'T' : 'E')}#{_lastAppliedPaletteKey}";
+        if (string.Equals(pillsKey, _lastSourcePillsKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _lastSourcePillsKey = pillsKey;
         SourcePillsPanel.Children.Clear();
 
         for (int i = 0; i < count; i++)
@@ -763,7 +839,7 @@ public partial class FlyoutWindow : Window
                     ? (tr ? $"{fullName} uygulamasını öne getir" : $"Focus {fullName}")
                     : (tr ? $"{fullName} kaynağına geç" : $"Switch to {fullName}")
             };
-            pill.Template = CreatePillButtonTemplate();
+            pill.Template = _pillButtonTemplate;
             if (isActive)
             {
                 pill.Click += (_, _) => OpenApp_Click(pill, new RoutedEventArgs());
@@ -790,7 +866,9 @@ public partial class FlyoutWindow : Window
         contentFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         borderFactory.AppendChild(contentFactory);
 
-        return new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = borderFactory };
+        template.Seal();
+        return template;
     }
 
     private void OnSleepTimerChanged(object? sender, TimeSpan remaining)
@@ -861,7 +939,7 @@ public partial class FlyoutWindow : Window
 
     private void RefreshVolumeFromSystem()
     {
-        if (!_settingsService.Current.ShowVolumeSlider) return;
+        if (!_settingsService.Current.ShowVolumeSlider || VolumeSlider.IsMouseCaptureWithin) return;
 
         bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
         bool useApp = _settingsService.Current.PreferAppVolume && _currentMedia.HasSession;

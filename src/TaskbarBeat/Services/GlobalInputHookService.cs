@@ -24,15 +24,30 @@ public enum GlobalHotkeyAction
 
 public sealed class GlobalInputHookService : IDisposable
 {
+    private readonly Dictionary<LockKeyKind, bool> _lastLockStates = new();
     private IntPtr _hookHandle;
     private NativeMethods.LowLevelKeyboardProc? _hookCallback;
     private bool _disposed;
 
     public bool EnableGlobalHotkeys { get; set; }
+    public bool IsHookActive => _hookHandle != IntPtr.Zero;
 
     public event EventHandler<(LockKeyKind Key, bool IsOn)>? LockKeyToggled;
     public event EventHandler<int>? MediaKeyPressed;
     public event EventHandler<GlobalHotkeyAction>? GlobalHotkeyTriggered;
+
+    public void SetHookActive(bool active)
+    {
+        if (_disposed) return;
+        if (active)
+        {
+            Start();
+        }
+        else
+        {
+            Stop();
+        }
+    }
 
     public void Start()
     {
@@ -50,6 +65,17 @@ public sealed class GlobalInputHookService : IDisposable
         {
             LoggerService.Warn($"Global keyboard hook could not be installed: {ex.Message}");
         }
+    }
+
+    public void Stop()
+    {
+        if (_hookHandle != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWindowsHookEx(_hookHandle);
+            _hookHandle = IntPtr.Zero;
+        }
+        _hookCallback = null;
+        _lastLockStates.Clear();
     }
 
     private IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
@@ -117,6 +143,12 @@ public sealed class GlobalInputHookService : IDisposable
             await Task.Delay(35);
             if (_disposed) return;
             bool isOn = (NativeMethods.GetKeyState(vk) & 0x0001) != 0;
+            // Suppress duplicate key-repeat spam when holding Caps/Num/Scroll Lock
+            if (_lastLockStates.TryGetValue(kind, out bool prev) && prev == isOn)
+            {
+                return;
+            }
+            _lastLockStates[kind] = isOn;
             LockKeyToggled?.Invoke(this, (kind, isOn));
         });
     }
@@ -143,13 +175,6 @@ public sealed class GlobalInputHookService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-
-        if (_hookHandle != IntPtr.Zero)
-        {
-            NativeMethods.UnhookWindowsHookEx(_hookHandle);
-            _hookHandle = IntPtr.Zero;
-        }
-
-        _hookCallback = null;
+        Stop();
     }
 }

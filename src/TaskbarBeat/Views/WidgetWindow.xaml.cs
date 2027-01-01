@@ -37,7 +37,10 @@ public partial class WidgetWindow : Window
     private readonly DispatcherTimer _progressTimer;
     private readonly DispatcherTimer _visualizerTimer;
     private readonly Rectangle[] _visualizerBars;
+    private readonly double[] _lastBarHeights = new double[SpectrumAnalyzer.DefaultBandCount];
     private readonly float[] _bandLevels = new float[SpectrumAnalyzer.DefaultBandCount];
+    private double _lastVisCanvasWidth = -1;
+    private VisualizerStyle _lastVisMode = VisualizerStyle.Bars;
 
     private IntPtr _hwnd;
     private TaskbarPlacement _lastOwnPlacement;
@@ -113,7 +116,7 @@ public partial class WidgetWindow : Window
 
         _visualizerTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(33) // ~30 fps only while playing & visible
+            Interval = TimeSpan.FromMilliseconds(40) // ~25 fps only while playing & visible
         };
         _visualizerTimer.Tick += (_, _) => RenderVisualizerFrame();
 
@@ -422,24 +425,36 @@ public partial class WidgetWindow : Window
         double gap = 3;
         double barW = Math.Max(2.5, (usableW - gap * (count - 1)) / count);
 
+        bool layoutChanged = Math.Abs(w - _lastVisCanvasWidth) > 0.5 || mode != _lastVisMode;
+        if (layoutChanged)
+        {
+            _lastVisCanvasWidth = w;
+            _lastVisMode = mode;
+        }
+
         var visBrush = GetVisualizerBrush(_currentPalette.AccentColor);
         for (int i = 0; i < count; i++)
         {
             float level = _bandLevels[i];
             double barH = Math.Max(2, level * (h - 6));
             var bar = _visualizerBars[i];
-            bar.Width = barW;
-            bar.Height = barH;
-            bar.Fill = visBrush;
 
-            Canvas.SetLeft(bar, startX + i * (barW + gap));
-            if (mode == VisualizerStyle.Mirror)
+            if (layoutChanged)
             {
-                Canvas.SetTop(bar, (h - barH) / 2.0);
+                bar.Width = barW;
+                Canvas.SetLeft(bar, startX + i * (barW + gap));
             }
-            else
+
+            if (!ReferenceEquals(bar.Fill, visBrush))
             {
-                Canvas.SetTop(bar, h - barH - 2);
+                bar.Fill = visBrush;
+            }
+
+            if (layoutChanged || Math.Abs(barH - _lastBarHeights[i]) >= 0.3)
+            {
+                _lastBarHeights[i] = barH;
+                bar.Height = barH;
+                Canvas.SetTop(bar, mode == VisualizerStyle.Mirror ? (h - barH) / 2.0 : h - barH - 2);
             }
         }
     }
@@ -684,7 +699,8 @@ public partial class WidgetWindow : Window
                               && _currentMedia.HasTitle
                               && TaskbarTracker.IsCursorOverPlacement(placement);
 
-        bool mediaAllowsShow = _settingsPreviewActive || _isHovered || cursorOverSlot || _flyoutWindow.IsVisible || settings.IdleMode switch
+        bool contextMenuOpen = WidgetContextMenu is { IsOpen: true };
+        bool mediaAllowsShow = _settingsPreviewActive || _isHovered || cursorOverSlot || contextMenuOpen || _flyoutWindow.IsVisible || settings.IdleMode switch
         {
             IdleBehavior.AutoHide => (_currentMedia.HasSession && _currentMedia.IsPlaying) || withinGraceWindow,
             IdleBehavior.ShowPaused => _currentMedia.HasSession && _currentMedia.HasTitle,
@@ -711,6 +727,14 @@ public partial class WidgetWindow : Window
                 AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
                 SyncProgressTimer();
                 SyncVisualizerTimer();
+                if (_currentMedia.HasSession && _currentMedia.IsPlaying)
+                {
+                    _eqStoryboard?.Begin(this, isControllable: true);
+                }
+                if (_settingsService.Current.ScrollLongText && _currentMedia.HasSession)
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
+                }
             }
 
             WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
@@ -754,6 +778,8 @@ public partial class WidgetWindow : Window
         _taskbarTracker.UpdateWindowPollingState(_hwnd, _currentMedia.HasSession && _currentMedia.HasTitle);
         SyncProgressTimer();
         SyncVisualizerTimer();
+        _eqStoryboard?.Stop(this);
+        StopMarquee();
         // Do NOT close the shared _flyoutWindow here: in multi-monitor mode, a hidden secondary widget
         // must never dismiss an open flyout anchored on the other display.
         AnimateRootOpacity(0.0, 150, collapseWhenDone: true);
@@ -806,7 +832,7 @@ public partial class WidgetWindow : Window
     {
         StopMarquee();
 
-        if (!_settingsService.Current.ScrollLongText) return;
+        if (!_shouldBeVisible || !_settingsService.Current.ScrollLongText) return;
 
         TitleText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         ArtistText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

@@ -20,6 +20,10 @@ public sealed class MediaService : IDisposable
     private SessionPinState _pinState = SessionPinState.None;
     private string? _lastTrackKey;
     private BitmapSource? _cachedThumbnail;
+    private ulong _cachedThumbnailHash;
+    private int _cachedThumbnailLength;
+    private volatile bool _thumbnailDirty;
+    private volatile bool _refreshPending;
     private string? _lastTimelineTrackKey;
     private TimeSpan _lastRawTimelinePos = TimeSpan.MinValue;
     private DateTimeOffset _lastObservedPosUtc = DateTimeOffset.UtcNow;
@@ -68,7 +72,31 @@ public sealed class MediaService : IDisposable
     {
         if (_disposed || _manager is null) return;
 
-        await _refreshGate.WaitAsync();
+        // Coalesce rapid bursts of SMTC events into at most one trailing refresh
+        _refreshPending = true;
+        if (!await _refreshGate.WaitAsync(0))
+        {
+            return;
+        }
+
+        try
+        {
+            while (_refreshPending && !_disposed && _manager is not null)
+            {
+                _refreshPending = false;
+                await RefreshSessionsCoreAsync();
+            }
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    private async Task RefreshSessionsCoreAsync()
+    {
+        if (_disposed || _manager is null) return;
+
         try
         {
             var allRaw = _manager.GetSessions().ToList();
@@ -99,6 +127,7 @@ public sealed class MediaService : IDisposable
             {
                 DetachActiveSession();
                 _activeSession = chosen;
+                _thumbnailDirty = true;
                 _seekGuard.Clear();
                 AttachActiveSession();
             }
@@ -107,6 +136,9 @@ public sealed class MediaService : IDisposable
             {
                 _lastTrackKey = null;
                 _cachedThumbnail = null;
+                _cachedThumbnailHash = 0;
+                _cachedThumbnailLength = 0;
+                _thumbnailDirty = false;
                 _seekGuard.Clear();
                 Publish(MediaSessionInfo.Empty);
                 return;
@@ -122,10 +154,6 @@ public sealed class MediaService : IDisposable
             {
                 Publish(MediaSessionInfo.Empty);
             }
-        }
-        finally
-        {
-            _refreshGate.Release();
         }
     }
 
@@ -496,11 +524,27 @@ public sealed class MediaService : IDisposable
         (position, lastUpdated, _) = _seekGuard.Reconcile(position, lastUpdated, nowUtc);
 
         BitmapSource? thumbnail = _cachedThumbnail;
-        if (trackChanged || (_cachedThumbnail is null && thumbRef is not null))
+        if (trackChanged || _thumbnailDirty || (_cachedThumbnail is null && thumbRef is not null))
         {
             _lastTrackKey = trackKey;
-            thumbnail = await LoadThumbnailAsync(thumbRef);
-            _cachedThumbnail = thumbnail;
+            _thumbnailDirty = false;
+            var (loadedThumb, hash, length) = await LoadThumbnailAsync(thumbRef);
+            if (loadedThumb is not null
+                && _cachedThumbnail is not null
+                && !trackChanged
+                && length == _cachedThumbnailLength
+                && hash == _cachedThumbnailHash)
+            {
+                // Identical cover payload — keep cached BitmapSource to avoid flicker/re-decode
+                thumbnail = _cachedThumbnail;
+            }
+            else if (loadedThumb is not null || trackChanged)
+            {
+                thumbnail = loadedThumb;
+                _cachedThumbnail = loadedThumb;
+                _cachedThumbnailHash = hash;
+                _cachedThumbnailLength = length;
+            }
         }
 
         var availableNames = allSessions
@@ -540,18 +584,20 @@ public sealed class MediaService : IDisposable
             ActiveSessionIndex: activeIdx);
     }
 
-    private static async Task<BitmapSource?> LoadThumbnailAsync(IRandomAccessStreamReference? thumbRef)
+    private static async Task<(BitmapSource? Image, ulong Hash, int Length)> LoadThumbnailAsync(IRandomAccessStreamReference? thumbRef)
     {
-        if (thumbRef is null) return null;
+        if (thumbRef is null) return (null, 0, 0);
 
         try
         {
             using var stream = await thumbRef.OpenReadAsync();
-            if (stream is null || stream.Size == 0) return null;
+            if (stream is null || stream.Size == 0) return (null, 0, 0);
 
             using var netStream = stream.AsStreamForRead();
             using var ms = new MemoryStream();
             await netStream.CopyToAsync(ms);
+            int length = (int)ms.Length;
+            ulong hash = ComputeSampledHash(ms.GetBuffer(), length);
             ms.Position = 0;
 
             var image = new BitmapImage();
@@ -561,12 +607,25 @@ public sealed class MediaService : IDisposable
             image.StreamSource = ms;
             image.EndInit();
             image.Freeze();
-            return image;
+            return (image, hash, length);
         }
         catch
         {
-            return null;
+            return (null, 0, 0);
         }
+    }
+
+    private static ulong ComputeSampledHash(byte[] buffer, int length)
+    {
+        // Fast FNV-1a sampled hash across the image stream (avoids full re-decode on identical thumbnails)
+        ulong hash = 14695981039346656037UL;
+        int step = Math.Max(1, length / 512);
+        for (int i = 0; i < length; i += step)
+        {
+            hash ^= buffer[i];
+            hash *= 1099511628211UL;
+        }
+        return hash;
     }
 
     private static string SafeGetSourceId(GlobalSystemMediaTransportControlsSession session)
@@ -584,7 +643,7 @@ public sealed class MediaService : IDisposable
     private void AttachActiveSession()
     {
         if (_activeSession is null) return;
-        _activeSession.MediaPropertiesChanged += OnSessionUpdated;
+        _activeSession.MediaPropertiesChanged += OnSessionMediaPropertiesChanged;
         _activeSession.PlaybackInfoChanged += OnSessionUpdated;
         _activeSession.TimelinePropertiesChanged += OnSessionUpdated;
     }
@@ -594,12 +653,19 @@ public sealed class MediaService : IDisposable
         if (_activeSession is null) return;
         try
         {
-            _activeSession.MediaPropertiesChanged -= OnSessionUpdated;
+            _activeSession.MediaPropertiesChanged -= OnSessionMediaPropertiesChanged;
             _activeSession.PlaybackInfoChanged -= OnSessionUpdated;
             _activeSession.TimelinePropertiesChanged -= OnSessionUpdated;
         }
         catch { }
         _activeSession = null;
+    }
+
+    private void OnSessionMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        // Browsers (e.g. YouTube) often emit updated thumbnail bytes ~400ms after the title changes.
+        _thumbnailDirty = true;
+        _ = RefreshSessionsAsync();
     }
 
     private void SyncBackgroundSessionMonitors(List<GlobalSystemMediaTransportControlsSession> sessions)

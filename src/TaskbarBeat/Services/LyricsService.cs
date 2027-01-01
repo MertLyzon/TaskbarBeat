@@ -19,7 +19,7 @@ public sealed class LyricsService
         {
             Timeout = TimeSpan.FromSeconds(4.5)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("TaskbarBeat/2.2.0 (https://github.com/MertLyzon/TaskbarBeat)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"{UpdateCheckService.GetUserAgent()} (https://github.com/MertLyzon/TaskbarBeat)");
         return client;
     }
 

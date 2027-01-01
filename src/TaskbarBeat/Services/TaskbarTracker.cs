@@ -68,6 +68,7 @@ public sealed class TaskbarTracker : IDisposable
     private readonly DispatcherTimer _zOrderSettleTimer;
     private readonly uint _ownProcessId;
     private readonly Dictionary<IntPtr, NativeMethods.RECT> _lastAppliedRects = new();
+    private readonly Dictionary<IntPtr, (TaskbarZoneSnapshot Snapshot, long CachedAtTickMs)> _zoneCache = new();
     private readonly HashSet<IntPtr> _fastPollWindows = new();
     private List<MonitorTaskbarInfo> _cachedTaskbars = [];
     private IntPtr _foregroundHook;
@@ -145,7 +146,11 @@ public sealed class TaskbarTracker : IDisposable
         _watchdogTimer.Start();
     }
 
-    public void InvalidateCache() => _cacheDirty = true;
+    public void InvalidateCache()
+    {
+        _cacheDirty = true;
+        _zoneCache.Clear();
+    }
 
     public void UpdateWindowPollingState(IntPtr hwnd, bool needsFastPoll)
     {
@@ -324,12 +329,20 @@ public sealed class TaskbarTracker : IDisposable
         }
     }
 
-    private static TaskbarZoneSnapshot MeasureTaskbarZones(MonitorTaskbarInfo target)
+    private TaskbarZoneSnapshot MeasureTaskbarZones(MonitorTaskbarInfo target)
     {
         PixelRect trayBounds = target.TaskbarRect;
         if (NativeMethods.GetWindowRect(target.TaskbarHwnd, out var liveTray))
         {
             trayBounds = PixelRect.FromNative(liveTray);
+        }
+
+        long nowMs = Environment.TickCount64;
+        if (_zoneCache.TryGetValue(target.TaskbarHwnd, out var cached)
+            && (nowMs - cached.CachedAtTickMs) < 2000
+            && cached.Snapshot.TaskbarRect == trayBounds)
+        {
+            return cached.Snapshot;
         }
 
         uint dpi = NativeMethods.GetDpiForWindow(target.TaskbarHwnd);
@@ -379,13 +392,16 @@ public sealed class TaskbarTracker : IDisposable
             return true;
         }, IntPtr.Zero);
 
-        return new TaskbarZoneSnapshot(
+        var snapshot = new TaskbarZoneSnapshot(
             TaskbarRect: trayBounds,
             StartRect: startRect,
             TaskListRect: taskListRect,
             TrayNotifyRect: trayNotifyRect,
             DpiScale: dpiScale,
             IsSecondary: !target.IsPrimary);
+
+        _zoneCache[target.TaskbarHwnd] = (snapshot, nowMs);
+        return snapshot;
     }
 
     public static Rect ToAnchorDipRect(TaskbarPlacement placement)

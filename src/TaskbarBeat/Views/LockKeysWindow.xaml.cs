@@ -11,8 +11,19 @@ namespace TaskbarBeat.Views;
 
 public partial class LockKeysWindow : Window
 {
+    private static readonly SolidColorBrush AcrylicDarkTintBrush = FrozenBrush(Color.FromArgb(0xB8, 0x18, 0x18, 0x1C));
+    private static readonly SolidColorBrush AcrylicLightTintBrush = FrozenBrush(Color.FromArgb(0xCC, 0xF8, 0xF8, 0xFB));
+
     private readonly DispatcherTimer _dismissTimer;
     private IntPtr _hwnd;
+    private bool? _lastBackdropDark;
+
+    private static SolidColorBrush FrozenBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
 
     public LockKeysWindow()
     {
@@ -28,9 +39,11 @@ public partial class LockKeysWindow : Window
                 if (!_dismissTimer.IsEnabled)
                 {
                     Hide();
+                    CardRoot.BeginAnimation(OpacityProperty, null);
+                    CardRoot.Opacity = 1.0;
                 }
             };
-            BeginAnimation(OpacityProperty, anim);
+            CardRoot.BeginAnimation(OpacityProperty, anim);
         };
 
         SourceInitialized += (_, _) =>
@@ -84,20 +97,24 @@ public partial class LockKeysWindow : Window
         Left = pos.X;
         Top = pos.Y;
 
+        BeginAnimation(OpacityProperty, null);
+        Opacity = 1.0;
+        CardRoot.BeginAnimation(OpacityProperty, null);
+        CardRoot.Opacity = 0.0;
+
         if (!IsVisible)
         {
-            Opacity = 0;
             Show();
         }
 
-        bool hasBackdrop = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
-        CardRoot.Background = hasBackdrop
-            ? new SolidColorBrush(Color.FromArgb(
-                palette.IsDark ? (byte)0xB8 : (byte)0xCC,
-                palette.IsDark ? (byte)0x18 : (byte)0xF8,
-                palette.IsDark ? (byte)0x18 : (byte)0xF8,
-                palette.IsDark ? (byte)0x1C : (byte)0xFB))
-            : palette.FlyoutBackgroundBrush;
+        if (_lastBackdropDark != palette.IsDark)
+        {
+            bool hasBackdrop = WindowBackdropHelper.ApplyBackdrop(this, BackdropKind.Acrylic, palette.IsDark);
+            _lastBackdropDark = palette.IsDark;
+            CardRoot.Background = hasBackdrop
+                ? (palette.IsDark ? AcrylicDarkTintBrush : AcrylicLightTintBrush)
+                : palette.FlyoutBackgroundBrush;
+        }
 
         if (_hwnd != IntPtr.Zero)
         {
@@ -105,10 +122,10 @@ public partial class LockKeysWindow : Window
                 _hwnd,
                 NativeMethods.HWND_TOPMOST,
                 0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
+                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
         }
 
-        BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+        CardRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
 
         _dismissTimer.Stop();
         _dismissTimer.Start();

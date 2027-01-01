@@ -117,13 +117,28 @@ public sealed class AudioVolumeService : IDisposable
 
             try
             {
-                using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                var session = FindMatchingAudioSession(device, sourceAppId);
-                if (session is null) return (0, false, false);
+                var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
+                if (hints.Length == 0) return (0, false, false);
 
-                var sv = session.SimpleAudioVolume;
-                int pct = (int)Math.Round(sv.Volume * 100f);
-                return (Math.Clamp(pct, 0, 100), sv.Mute, true);
+                using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                var sessions = device.AudioSessionManager.Sessions;
+                int count = sessions.Count;
+                var result = (0, false, false);
+                bool found = false;
+
+                for (int i = 0; i < count; i++)
+                {
+                    using var s = sessions[i];
+                    if (!found && MatchesProcessHints(s, hints))
+                    {
+                        var sv = s.SimpleAudioVolume;
+                        int pct = (int)Math.Round(sv.Volume * 100f);
+                        result = (Math.Clamp(pct, 0, 100), sv.Mute, true);
+                        found = true;
+                    }
+                }
+
+                return result;
             }
             catch
             {
@@ -142,14 +157,17 @@ public sealed class AudioVolumeService : IDisposable
 
             try
             {
+                var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
+                if (hints.Length == 0) return false;
+
                 using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
                 var sessions = device.AudioSessionManager.Sessions;
-                var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
+                int count = sessions.Count;
                 bool updated = false;
 
-                for (int i = 0; i < sessions.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    var s = sessions[i];
+                    using var s = sessions[i];
                     if (MatchesProcessHints(s, hints))
                     {
                         s.SimpleAudioVolume.Volume = Math.Clamp(percent, 0, 100) / 100f;
@@ -180,46 +198,31 @@ public sealed class AudioVolumeService : IDisposable
 
             try
             {
-                using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                var session = FindMatchingAudioSession(device, sourceAppId);
-                if (session is null) return (false, false);
-
-                bool newMute = !session.SimpleAudioVolume.Mute;
                 var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
+                if (hints.Length == 0) return (false, false);
+
+                using var device = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
                 var sessions = device.AudioSessionManager.Sessions;
-                for (int i = 0; i < sessions.Count; i++)
+                int count = sessions.Count;
+                bool? newMute = null;
+
+                for (int i = 0; i < count; i++)
                 {
-                    var s = sessions[i];
+                    using var s = sessions[i];
                     if (MatchesProcessHints(s, hints))
                     {
-                        s.SimpleAudioVolume.Mute = newMute;
+                        newMute ??= !s.SimpleAudioVolume.Mute;
+                        s.SimpleAudioVolume.Mute = newMute.Value;
                     }
                 }
 
-                return (true, newMute);
+                return newMute.HasValue ? (true, newMute.Value) : (false, false);
             }
             catch
             {
                 return (false, false);
             }
         }
-    }
-
-    private AudioSessionControl? FindMatchingAudioSession(MMDevice device, string sourceAppId)
-    {
-        var hints = AppNameResolver.Resolve(sourceAppId).ProcessHints;
-        if (hints.Length == 0) return null;
-
-        var sessions = device.AudioSessionManager.Sessions;
-        for (int i = 0; i < sessions.Count; i++)
-        {
-            var s = sessions[i];
-            if (MatchesProcessHints(s, hints))
-            {
-                return s;
-            }
-        }
-        return null;
     }
 
     private bool MatchesProcessHints(AudioSessionControl session, string[] hints)

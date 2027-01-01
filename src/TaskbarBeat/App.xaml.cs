@@ -45,7 +45,7 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-        LoggerService.Info("TaskbarBeat v2.5.2 starting...");
+        LoggerService.Info("TaskbarBeat v2.6.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -165,6 +165,7 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(() =>
                 {
                     _inputHookService.EnableGlobalHotkeys = settings.EnableGlobalHotkeys;
+                    _inputHookService.SetHookActive(settings.EnableLockKeysOsd || settings.ShowFlyoutOnMediaKeys || settings.EnableGlobalHotkeys);
                     _volumeService.SetVolumeNotificationsEnabled(settings.EnableVolumeOsd);
                     _mediaService.SetIgnoredApps(settings.IgnoredApps);
                     _visualizerService.Configure(
@@ -207,7 +208,10 @@ public partial class App : Application
 
             RebuildWidgetWindows();
             _taskbarTracker.Start();
-            _inputHookService.Start();
+            _inputHookService.SetHookActive(
+                _settingsService.Current.EnableLockKeysOsd
+                || _settingsService.Current.ShowFlyoutOnMediaKeys
+                || _settingsService.Current.EnableGlobalHotkeys);
             await _mediaService.InitializeAsync();
 
             if (_settingsService.Current.IsFloatingMode)
@@ -219,7 +223,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.5.2 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v2.6.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -515,7 +519,8 @@ public partial class App : Application
                     if (_settingsService is null) return;
                     var (pct, muted, _) = _volumeService!.ReadVolume();
                     GetOrCreateVolumeOsd().ShowVolume(pct > 0 ? pct : 65, muted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
-                });
+                },
+                taskbarTracker: _taskbarTracker);
 
             _settingsWindow.ApplyTheme(palette);
             _settingsWindow.Closed += (_, _) =>

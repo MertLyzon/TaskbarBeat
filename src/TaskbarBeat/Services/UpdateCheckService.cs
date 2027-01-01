@@ -18,10 +18,16 @@ public static class UpdateCheckService
 
     private static readonly HttpClient Http = CreateClient();
 
+    internal static string GetUserAgent()
+    {
+        var v = GetCurrentVersion();
+        return $"TaskbarBeat/{v.Major}.{v.Minor}.{v.Build}";
+    }
+
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("TaskbarBeat/2.2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(GetUserAgent());
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }

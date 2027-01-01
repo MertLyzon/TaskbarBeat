@@ -69,17 +69,35 @@ public static class AppNameResolver
                 var processes = Process.GetProcessesByName(hint);
                 try
                 {
+                    IntPtr visibleTarget = IntPtr.Zero;
+                    IntPtr iconicTarget = IntPtr.Zero;
+
                     foreach (var proc in processes)
                     {
                         IntPtr hwnd = proc.MainWindowHandle;
                         if (hwnd == IntPtr.Zero) continue;
 
-                        if (NativeMethods.IsIconic(hwnd))
+                        if (NativeMethods.IsWindowVisible(hwnd) && !NativeMethods.IsIconic(hwnd))
                         {
-                            NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+                            visibleTarget = hwnd;
+                            break;
                         }
 
-                        NativeMethods.SetForegroundWindow(hwnd);
+                        if (iconicTarget == IntPtr.Zero && NativeMethods.IsIconic(hwnd))
+                        {
+                            iconicTarget = hwnd;
+                        }
+                    }
+
+                    IntPtr target = visibleTarget != IntPtr.Zero ? visibleTarget : iconicTarget;
+                    if (target != IntPtr.Zero)
+                    {
+                        if (NativeMethods.IsIconic(target))
+                        {
+                            NativeMethods.ShowWindow(target, NativeMethods.SW_RESTORE);
+                        }
+
+                        NativeMethods.SetForegroundWindow(target);
                         return true;
                     }
                 }

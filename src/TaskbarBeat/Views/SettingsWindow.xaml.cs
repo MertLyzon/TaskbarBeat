@@ -18,6 +18,8 @@ public partial class SettingsWindow : Window
     private readonly SettingsService _settingsService;
     private readonly IReadOnlyList<MonitorTaskbarInfo> _monitors;
     private readonly IReadOnlyList<string> _seenApps;
+    private readonly TaskbarTracker _taskbarTracker;
+    private readonly bool _ownsTracker;
     private readonly Action? _previewLockKeys;
     private readonly Action? _previewVolumeOsd;
     private WidgetPalette? _pendingPalette;
@@ -30,7 +32,8 @@ public partial class SettingsWindow : Window
         IReadOnlyList<MonitorTaskbarInfo>? monitors = null,
         IReadOnlyList<string>? seenApps = null,
         Action? previewLockKeys = null,
-        Action? previewVolumeOsd = null)
+        Action? previewVolumeOsd = null,
+        TaskbarTracker? taskbarTracker = null)
     {
         InitializeComponent();
 
@@ -39,6 +42,16 @@ public partial class SettingsWindow : Window
         _seenApps = seenApps ?? Array.Empty<string>();
         _previewLockKeys = previewLockKeys;
         _previewVolumeOsd = previewVolumeOsd;
+        _ownsTracker = taskbarTracker is null;
+        _taskbarTracker = taskbarTracker ?? new TaskbarTracker();
+
+        Closed += (_, _) =>
+        {
+            if (_ownsTracker)
+            {
+                _taskbarTracker.Dispose();
+            }
+        };
 
         SourceInitialized += (_, _) =>
         {
@@ -336,10 +349,10 @@ public partial class SettingsWindow : Window
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v2.4 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, uyku zamanlayıcısı, tek tıkla kaynak geçişi, canlı senkronize şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
-            : "TaskbarBeat v2.4 is 100% free and open-source (MIT). Includes native seamless taskbar blending, sleep timer, 1-click source switcher, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
+            ? "TaskbarBeat v2.6 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, akıllı oturum geçişi, uyku zamanlayıcısı, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
+            : "TaskbarBeat v2.6 is 100% free and open-source (MIT). Includes native seamless taskbar blending, smart session switching, sleep timer, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.5.2" : "Current version: v2.5.2";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.6.0" : "Current version: v2.6.0";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
         LblBackupTitle.Text = tr ? "Ayar Yedekleme" : "Settings Backup";
         ImportExportStatusText.Text = tr
@@ -457,8 +470,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            using var tracker = new TaskbarTracker();
-            var p = tracker.ComputePlacementForMonitor(s, s.TargetMonitorDevice);
+            var p = _taskbarTracker.ComputePlacementForMonitor(s, s.TargetMonitorDevice);
             int availDip = (int)Math.Round(p.AvailableZoneWidthPx / Math.Max(0.5, p.DpiScale));
             int trayDip = (int)Math.Round(p.TrayReservedWidthPx / Math.Max(0.5, p.DpiScale));
             string status = p.FitsCleanly

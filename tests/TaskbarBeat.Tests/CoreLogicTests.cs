@@ -1546,4 +1546,201 @@ public sealed class CoreLogicTests
         Assert.Equal(1, step2.SelectedIndex);
         Assert.Null(step2.NextPinState.PinnedSourceId);
     }
+
+    [Fact]
+    public void FlyoutWindow_ApplyPalette_SkipsRedundantRebuildsWhenUnchanged()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_PalCache_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette1 = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var palette2 = WidgetPalette.Create(isDark: true, System.Windows.Media.Color.FromRgb(0x00, 0x78, 0xD4));
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                flyout.ApplyPalette(palette1);
+                Assert.Equal(1, flyout.PaletteApplyCountForTest);
+
+                // Calling again with identical theme + accent must skip full rebuild
+                flyout.ApplyPalette(palette1);
+                Assert.Equal(1, flyout.PaletteApplyCountForTest);
+
+                // Different accent must apply cleanly
+                flyout.ApplyPalette(palette2);
+                Assert.Equal(2, flyout.PaletteApplyCountForTest);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_ToggleAt_RepositionsWhenClickedOnDifferentMonitor()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutMove_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { })
+                {
+                    ShowActivated = false
+                };
+
+                var work1 = new Rect(-20000, -21000, 1920, 1040);
+                var anchor1 = new Rect(-19984, -19956, 248, 40);
+                flyout.ToggleAt(anchor1, work1, palette);
+                Assert.True(flyout.IsVisible);
+                double firstLeft = flyout.Left;
+
+                // Clicking Monitor 2's widget while Flyout is open must move it there instead of closing it
+                var work2 = new Rect(-18000, -21000, 1920, 1040);
+                var anchor2 = new Rect(-17984, -19956, 248, 40);
+                flyout.ToggleAt(anchor2, work2, palette);
+                Assert.True(flyout.IsVisible);
+                Assert.True(Math.Abs(flyout.Left - firstLeft) > 500, $"Flyout did not move to second monitor: first={firstLeft}, second={flyout.Left}");
+
+                // Clicking Monitor 2's widget a second time toggles closed
+                flyout.ToggleAt(anchor2, work2, palette);
+                Assert.False(flyout.IsVisible);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void LockKeysAndVolumeOsd_ShowWithFullWindowOpacityAndNoAcrylicGlitch()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_OsdOpacity_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var settings = new SettingsService(filePath);
+                var palette = WidgetPalette.Create(isDark: true, ColorExtractor.DefaultDarkAccent);
+                var offscreenWork = new Rect(-20000, -20000, 1920, 1040);
+
+                var lockOsd = new LockKeysWindow();
+                lockOsd.ShowLockState(LockKeyKind.CapsLock, isOn: true, settings.Current, palette, offscreenWork);
+                lockOsd.UpdateLayout();
+                Assert.True(lockOsd.IsVisible);
+                Assert.Equal(1.0, lockOsd.Opacity, precision: 2);
+                lockOsd.Close();
+
+                var volOsd = new VolumeOsdWindow();
+                volOsd.ShowVolume(55, isMuted: false, settings.Current, palette, offscreenWork);
+                volOsd.UpdateLayout();
+                Assert.True(volOsd.IsVisible);
+                Assert.Equal(1.0, volOsd.Opacity, precision: 2);
+                volOsd.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void AudioVisualizerService_RapidConfigureAndStop_DoesNotThrowOrLeak()
+    {
+        using var viz = new AudioVisualizerService();
+        var buffer = new float[SpectrumAnalyzer.DefaultBandCount];
+
+        for (int i = 0; i < 6; i++)
+        {
+            viz.Configure(enabled: true, isPlaying: false, sensitivity: 1.0 + i * 0.2);
+            viz.CopyLevels(buffer);
+            viz.Configure(enabled: false, isPlaying: false, sensitivity: 1.25);
+        }
+
+        Assert.All(buffer, level => Assert.True(level >= 0f && level <= 1f));
+    }
+
+    [Fact]
+    public void SettingsWindow_SliderUpdates_DoNotLeakTaskbarTracker()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_SettingsPerf_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                var monitors = TaskbarTracker.EnumerateTaskbars();
+                var window = new SettingsWindow(settings, monitors, ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+                for (int w = 200; w <= 300; w += 20)
+                {
+                    settings.Update(s => s.WidgetWidth = w);
+                }
+                window.Close();
+
+                // Shared tracker must remain usable after SettingsWindow closes
+                var p = sharedTracker.ComputePlacement(settings.Current);
+                Assert.True(p.HeightPx > 0);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void UpdateCheckService_UserAgentVersion_MatchesAssemblyVersion()
+    {
+        var v = UpdateCheckService.GetCurrentVersion();
+        string ua = UpdateCheckService.GetUserAgent();
+        Assert.Equal($"TaskbarBeat/{v.Major}.{v.Minor}.{v.Build}", ua);
+    }
 }
