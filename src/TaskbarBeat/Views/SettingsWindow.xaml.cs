@@ -21,6 +21,7 @@ public partial class SettingsWindow : Window
         new(0, "Dil / Tema / Başlangıç", "Language / Theme / Startup", "dil language tema theme dark light auto başlangıç startup autostart"),
         new(0, "Vurgu Rengi / Özel Renk", "Accent Color / Swatches", "vurgu renk accent color swatch hex preset albüm album"),
         new(0, "Güncellemeler ve Yedekleme", "Updates & JSON Backup", "update güncelleme backup yedek export import json dışa içe"),
+        new(1, "Ekran Çözünürlüğü ve DPI Ölçeklendirme", "Display Resolution & DPI Scaling", "çözünürlük resolution dpi ölçek scale laptop dizüstü ekran optimize boyut size"),
         new(1, "Çoklu Ekran ve Profiller", "Multi-Monitor & Display Profiles", "ekran monitor display profil profile hizalama alignment left right"),
         new(1, "Widget Stili ve Yerleşim", "Widget Style & Layout Cards", "stil style seamless şeffaf glass cam solid kart card layout standard compact tek satır artonly simge icon"),
         new(1, "Oynatma Tuşları / Genişlik / Boşluk", "Controls / Width / Offsets", "tuş control hover genişlik width offset dikey vertical progress ilerleme marquee kaydır animasyon animation"),
@@ -62,6 +63,10 @@ public partial class SettingsWindow : Window
     internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
     internal System.Windows.Controls.CheckBox ChkTaskbarLyricsForTest => ChkTaskbarLyrics;
     internal System.Windows.Controls.CheckBox ChkSyncedLyricsForTest => ChkSyncedLyrics;
+    internal System.Windows.Controls.CheckBox ChkAutoDisplayScaleForTest => ChkAutoDisplayScale;
+    internal Slider WidgetScaleSliderForTest => WidgetScaleSlider;
+    internal TextBlock DisplayProfileBannerTextForTest => DisplayProfileBannerText;
+    internal void ClickOptimizeDisplayForTest() => OptimizeDisplayBtn_Click(OptimizeDisplayBtn, new RoutedEventArgs());
     internal TextBox SearchBoxForTest => SettingsSearchBox;
     internal RadioButton CardStyleSolidForTest => CardStyleSolid;
     internal RadioButton CardLayoutArtOnlyForTest => CardLayoutArtOnly;
@@ -406,10 +411,10 @@ public partial class SettingsWindow : Window
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v3.0 tamamen ücretsiz ve açık kaynaklıdır (MIT). Ekran bazlı profiller, ses çıkış değiştirici, çalma geçmişi, mini yüzer mod, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses ve genel kısayollar dahildir."
-            : "TaskbarBeat v3.0 is 100% free and open-source (MIT). Includes per-display profiles, audio output device switcher, playback history, seek preview, compact mini-float mode, synced lyrics (LRCLIB), per-app volume, and global hotkeys.";
+            ? "TaskbarBeat v3.1 tamamen ücretsiz ve açık kaynaklıdır (MIT). Ekran ve DPI uyumlu ölçeklendirme, ekran bazlı profiller, ses çıkış değiştirici, çalma geçmişi, mini yüzer mod, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses ve genel kısayollar dahildir."
+            : "TaskbarBeat v3.1 is 100% free and open-source (MIT). Includes adaptive display & DPI scaling, per-display profiles, audio output device switcher, playback history, seek preview, compact mini-float mode, synced lyrics (LRCLIB), per-app volume, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v3.0.0" : "Current version: v3.0.0";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v3.1.0" : "Current version: v3.1.0";
         CardStyleSeamlessText.Text = tr ? "Şeffaf" : "Seamless";
         CardStyleGlassText.Text = tr ? "Cam Kapsül" : "Glass Pill";
         CardStyleSolidText.Text = tr ? "Belirgin Kart" : "Solid Card";
@@ -436,6 +441,9 @@ public partial class SettingsWindow : Window
         LblControlMode.Text = tr ? "Oynatma tuşları" : "Playback controls";
         LblIdleMode.Text = tr ? "Medya yokken" : "When idle";
         LblHideDelay.Text = tr ? "Gizleme gecikmesi" : "Auto-hide delay";
+        OptimizeDisplayBtn.Content = tr ? "Bu Ekran İçin Optimize Et" : "Optimize for This Display";
+        ChkAutoDisplayScale.Content = tr ? "Ekran çözünürlüğüne ve DPI'a göre otomatik ölçeklendir" : "Auto-scale to display resolution and DPI";
+        LblWidgetScale.Text = tr ? "Widget ölçeği" : "Widget scale";
         LblWidth.Text = tr ? "Widget genişliği" : "Widget width";
         LblLeftOffset.Text = tr ? "Kenar boşluğu" : "Edge offset";
         LblVertOffset.Text = tr ? "Dikey ince ayar" : "Vertical offset";
@@ -492,6 +500,13 @@ public partial class SettingsWindow : Window
 
         if (ValWidth is not null && WidthSlider is not null)
             ValWidth.Text = $"{(int)Math.Round(WidthSlider.Value)} px";
+        if (ValWidgetScale is not null && WidgetScaleSlider is not null)
+        {
+            int pct = (int)Math.Round(WidgetScaleSlider.Value);
+            ValWidgetScale.Text = ChkAutoDisplayScale?.IsChecked == true
+                ? (tr ? $"Otomatik ({pct}%)" : $"Auto ({pct}%)")
+                : $"{pct}%";
+        }
         if (ValLeftOffset is not null && LeftOffsetSlider is not null)
             ValLeftOffset.Text = $"{(int)Math.Round(LeftOffsetSlider.Value)} px";
         if (ValVertOffset is not null && VertOffsetSlider is not null)
@@ -569,6 +584,8 @@ public partial class SettingsWindow : Window
         WidthSlider.Value = effective.WidgetWidth;
         LeftOffsetSlider.Value = effective.LeftOffsetPx;
         VertOffsetSlider.Value = effective.VerticalOffsetPx;
+        if (ChkAutoDisplayScale is not null) ChkAutoDisplayScale.IsChecked = effective.AutoAdaptDisplayScale;
+        if (WidgetScaleSlider is not null) WidgetScaleSlider.Value = Math.Round(Math.Clamp(effective.WidgetScale, 0.80, 1.30) * 100.0);
         SyncVisualOptionCards(effective.WidgetStyle, effective.WidgetLayout);
         UpdateSliderReadouts();
     }
@@ -773,6 +790,11 @@ public partial class SettingsWindow : Window
         WidthSlider.IsEnabled = layoutEditable;
         LeftOffsetSlider.IsEnabled = layoutEditable;
         VertOffsetSlider.IsEnabled = layoutEditable;
+        bool editingAutoScale = ChkAutoDisplayScale?.IsChecked == true;
+        if (ChkAutoDisplayScale is not null) ChkAutoDisplayScale.IsEnabled = layoutEditable;
+        if (WidgetScaleSlider is not null) WidgetScaleSlider.IsEnabled = layoutEditable && !editingAutoScale;
+        if (OptimizeDisplayBtn is not null) OptimizeDisplayBtn.IsEnabled = layoutEditable;
+        UpdateDisplayProfileBanner(s, editingAutoScale);
         MonitorCombo.IsEnabled = !floating;
         AlignmentCombo.IsEnabled = layoutEditable;
         ControlModeCombo.IsEnabled = layoutEditable;
@@ -999,6 +1021,10 @@ public partial class SettingsWindow : Window
         double chosenWidth = Math.Round(WidthSlider.Value);
         int chosenLeftOffset = (int)Math.Round(LeftOffsetSlider.Value);
         int chosenVertOffset = (int)Math.Round(VertOffsetSlider.Value);
+        bool chosenAutoScale = ChkAutoDisplayScale?.IsChecked != false;
+        double chosenScale = WidgetScaleSlider is not null
+            ? Math.Round(Math.Clamp(WidgetScaleSlider.Value / 100.0, 0.80, 1.30), 2)
+            : 1.0;
 
         bool editingCustomProfile = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
                                     && updated.TargetMonitorDevice == AppSettings.AllMonitorsToken
@@ -1014,7 +1040,9 @@ public partial class SettingsWindow : Window
                 ControlMode = chosenControlMode,
                 WidgetWidth = chosenWidth,
                 LeftOffsetPx = chosenLeftOffset,
-                VerticalOffsetPx = chosenVertOffset
+                VerticalOffsetPx = chosenVertOffset,
+                AutoAdaptDisplayScale = chosenAutoScale,
+                WidgetScale = chosenScale
             });
         }
         else if (string.IsNullOrWhiteSpace(_selectedProfileDevice) || updated.TargetMonitorDevice != AppSettings.AllMonitorsToken)
@@ -1026,6 +1054,8 @@ public partial class SettingsWindow : Window
             updated.WidgetWidth = chosenWidth;
             updated.LeftOffsetPx = chosenLeftOffset;
             updated.VerticalOffsetPx = chosenVertOffset;
+            updated.AutoAdaptDisplayScale = chosenAutoScale;
+            updated.WidgetScale = chosenScale;
         }
 
         updated.IsFloatingMode = WindowModeCombo.SelectedIndex == 1;
@@ -1209,6 +1239,70 @@ public partial class SettingsWindow : Window
     {
         _settingsService.ResetDefaults();
         LoadValues(_settingsService.Current);
+    }
+
+    private MonitorTaskbarInfo? ResolveActiveMonitorForSettings(AppSettings s)
+    {
+        string target = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
+            ? _selectedProfileDevice
+            : s.TargetMonitorDevice;
+
+        if (!string.IsNullOrWhiteSpace(target) && target != AppSettings.AllMonitorsToken)
+        {
+            var match = _monitors.FirstOrDefault(m => string.Equals(m.DeviceName, target, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+        }
+
+        return _monitors.FirstOrDefault(m => m.IsPrimary) ?? _monitors.FirstOrDefault();
+    }
+
+    private void UpdateDisplayProfileBanner(AppSettings s, bool isAutoScale)
+    {
+        if (DisplayProfileBannerText is null) return;
+        var hw = DisplayProfileResolver.GetHardwareInfo();
+        var mon = ResolveActiveMonitorForSettings(s);
+        int w = mon?.MonitorRect.Width ?? 1920;
+        int h = mon?.MonitorRect.Height ?? 1080;
+        int tbH = mon?.TaskbarRect.Height ?? 48;
+        double dpi = mon?.DpiScale ?? 1.0;
+
+        var rec = DisplayProfileResolver.Recommend(w, h, tbH, dpi, hw.IsLaptop);
+        double activeScale = isAutoScale
+            ? rec.WidgetScale
+            : Math.Clamp(WidgetScaleSlider is not null ? WidgetScaleSlider.Value / 100.0 : s.WidgetScale, 0.80, 1.30);
+        DisplayProfileBannerText.Text = DisplayProfileResolver.FormatBannerText(hw, mon, rec, activeScale, isAutoScale, s.Language);
+        if (ValWidgetScale is not null)
+        {
+            int pct = (int)Math.Round(activeScale * 100.0);
+            bool tr = s.Language == AppLanguage.Turkish;
+            ValWidgetScale.Text = isAutoScale
+                ? (tr ? $"Otomatik ({pct}%)" : $"Auto ({pct}%)")
+                : $"{pct}%";
+        }
+    }
+
+    private void OptimizeDisplayBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var current = _settingsService.Current;
+        var hw = DisplayProfileResolver.GetHardwareInfo();
+        var mon = ResolveActiveMonitorForSettings(current);
+        int w = mon?.MonitorRect.Width ?? 1920;
+        int h = mon?.MonitorRect.Height ?? 1080;
+        int tbH = mon?.TaskbarRect.Height ?? 48;
+        double dpi = mon?.DpiScale ?? 1.0;
+
+        var rec = DisplayProfileResolver.Recommend(w, h, tbH, dpi, hw.IsLaptop);
+
+        _loading = true;
+        if (ChkAutoDisplayScale is not null) ChkAutoDisplayScale.IsChecked = true;
+        if (WidgetScaleSlider is not null) WidgetScaleSlider.Value = Math.Round(rec.WidgetScale * 100.0);
+        WidthSlider.Value = rec.RecommendedWidthDip;
+        LeftOffsetSlider.Value = rec.RecommendedLeftOffsetDip;
+        VertOffsetSlider.Value = 0;
+        UpdateSliderReadouts();
+        _loading = false;
+
+        SaveCurrentFromUi();
     }
 
     private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();

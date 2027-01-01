@@ -47,7 +47,7 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         SessionEnding += (_, _) => { try { _settingsService?.FlushPendingSave(); } catch { } };
 
-        LoggerService.Info("TaskbarBeat v3.0.0 starting...");
+        LoggerService.Info("TaskbarBeat v3.1.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -254,7 +254,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v3.0.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v3.1.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {

@@ -9,7 +9,10 @@ public sealed record TaskbarZoneSnapshot(
     PixelRect? TrayNotifyRect,
     double DpiScale,
     bool IsSecondary,
-    bool IsTaskbarCentered = true);
+    bool IsTaskbarCentered = true,
+    int MonitorWidthPx = 0,
+    int MonitorHeightPx = 0,
+    bool IsLaptop = false);
 
 public readonly record struct SolvedWidgetLayout(
     int LeftPx,
@@ -20,7 +23,8 @@ public readonly record struct SolvedWidgetLayout(
     bool FitsCleanly,
     bool UsedFallbackSide,
     int AvailableZoneWidthPx,
-    int TrayReservedWidthPx);
+    int TrayReservedWidthPx,
+    double EffectiveScale = 1.0);
 
 /// <summary>
 /// Pure geometry solver that places the widget strictly inside unoccupied taskbar safe zones,
@@ -113,8 +117,14 @@ public static class TaskbarLayoutSolver
         int rightZoneEnd = Math.Max(rightZoneStart, rightSafeEdge);
         int rightZoneWidth = Math.Max(0, rightZoneEnd - rightZoneStart);
 
-        int artOnlyPx = (int)Math.Round(42 * dpi);
-        int minTextWidthPx = (int)Math.Round(140 * dpi);
+        int monW = zone.MonitorWidthPx > 0 ? zone.MonitorWidthPx : zone.TaskbarRect.Width;
+        int monH = zone.MonitorHeightPx > 0 ? zone.MonitorHeightPx : (int)Math.Round(monW * 9.0 / 16.0);
+        var rec = DisplayProfileResolver.Recommend(monW, monH, taskbarHeight, dpi, zone.IsLaptop);
+        double effectiveScale = DisplayProfileResolver.ResolveEffectiveScale(settings, rec);
+        double effectiveWidthDip = DisplayProfileResolver.ResolveEffectiveWidthDip(settings, rec);
+
+        int artOnlyPx = (int)Math.Round(42 * effectiveScale * dpi);
+        int minTextWidthPx = (int)Math.Round(136 * effectiveScale * dpi);
 
         // 4. Pick side (auto-flip from Left to Right if user has Windows taskbar icons left-aligned!)
         bool useRight = settings.Alignment == TaskbarAlignment.Right;
@@ -139,7 +149,7 @@ public static class TaskbarLayoutSolver
         WidgetLayoutStyle effectiveLayout = settings.WidgetLayout;
         int desiredWidth = effectiveLayout == WidgetLayoutStyle.ArtOnly
             ? artOnlyPx
-            : (int)Math.Round(settings.WidgetWidth * dpi);
+            : (int)Math.Round(effectiveWidthDip * dpi);
 
         bool fitsCleanly = true;
         int finalWidth = desiredWidth;
@@ -187,6 +197,7 @@ public static class TaskbarLayoutSolver
             FitsCleanly: fitsCleanly,
             UsedFallbackSide: usedFallback,
             AvailableZoneWidthPx: availableWidth,
-            TrayReservedWidthPx: trayReservedPx);
+            TrayReservedWidthPx: trayReservedPx,
+            EffectiveScale: effectiveScale);
     }
 }

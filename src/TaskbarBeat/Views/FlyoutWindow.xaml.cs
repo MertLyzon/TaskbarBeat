@@ -315,6 +315,12 @@ public partial class FlyoutWindow : Window
 
             if (!IsVisible || !wasFloating)
             {
+                if (!_isCompactFloating)
+                {
+                    Width = (monitorWorkAreaDipRect.Width > 0 && (monitorWorkAreaDipRect.Width <= 1366 || monitorWorkAreaDipRect.Height <= 768))
+                        ? 324
+                        : 348;
+                }
                 var pos = ResolveFloatingPosition(settings, widgetAnchorDipRect, monitorWorkAreaDipRect);
                 Left = pos.X;
                 Top = pos.Y;
@@ -603,6 +609,12 @@ public partial class FlyoutWindow : Window
 
     private void PositionDockedAboveWidget(Rect widgetAnchorDipRect, Rect monitorWorkAreaDipRect)
     {
+        if (!_isCompactFloating)
+        {
+            Width = (monitorWorkAreaDipRect.Width > 0 && (monitorWorkAreaDipRect.Width <= 1366 || monitorWorkAreaDipRect.Height <= 768))
+                ? 324
+                : 348;
+        }
         UpdateLayout();
         double desiredHeight = ActualHeight > 0 ? ActualHeight : 280;
         double desiredWidth = ActualWidth > 0 ? ActualWidth : Width;

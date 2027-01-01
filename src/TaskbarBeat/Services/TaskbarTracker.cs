@@ -49,7 +49,8 @@ public readonly record struct TaskbarPlacement(
     bool FitsCleanly,
     bool UsedFallbackSide,
     int AvailableZoneWidthPx,
-    int TrayReservedWidthPx);
+    int TrayReservedWidthPx,
+    double EffectiveScale = 1.0);
 
 public sealed class TaskbarTracker : IDisposable
 {
@@ -314,7 +315,8 @@ public sealed class TaskbarTracker : IDisposable
             FitsCleanly: solved.FitsCleanly,
             UsedFallbackSide: solved.UsedFallbackSide,
             AvailableZoneWidthPx: solved.AvailableZoneWidthPx,
-            TrayReservedWidthPx: solved.TrayReservedWidthPx);
+            TrayReservedWidthPx: solved.TrayReservedWidthPx,
+            EffectiveScale: solved.EffectiveScale);
 
         LastPlacement = placement;
         return placement;
@@ -427,7 +429,10 @@ public sealed class TaskbarTracker : IDisposable
             TrayNotifyRect: trayNotifyRect,
             DpiScale: dpiScale,
             IsSecondary: !target.IsPrimary,
-            IsTaskbarCentered: ReadWindowsTaskbarCentered());
+            IsTaskbarCentered: ReadWindowsTaskbarCentered(),
+            MonitorWidthPx: target.MonitorRect.Width,
+            MonitorHeightPx: target.MonitorRect.Height,
+            IsLaptop: DisplayProfileResolver.GetHardwareInfo().IsLaptop);
 
         _zoneCache[target.TaskbarHwnd] = (snapshot, nowMs);
         return snapshot;

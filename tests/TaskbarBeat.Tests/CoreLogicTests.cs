@@ -3756,4 +3756,213 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void DisplayProfileResolver_RecommendsOptimalScaleAndWidthAcrossLaptopAndDesktopScreens()
+    {
+        // 1366x768 @ 100% compact laptop
+        var compact1366 = DisplayProfileResolver.Recommend(1366, 768, taskbarHeightPx: 40, dpiScale: 1.0, isLaptop: true);
+        Assert.Equal(DisplayClass.CompactLaptop, compact1366.DisplayClass);
+        Assert.True(compact1366.WidgetScale <= 0.92);
+        Assert.Equal(208, compact1366.RecommendedWidthDip);
+
+        // 1920x1080 @ 150% laptop (1280x720 logical)
+        var fhd150 = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 72, dpiScale: 1.5, isLaptop: true);
+        Assert.Equal(DisplayClass.CompactLaptop, fhd150.DisplayClass);
+        Assert.Equal(0.92, fhd150.WidgetScale, precision: 2);
+        Assert.Equal(208, fhd150.RecommendedWidthDip);
+        Assert.Equal(1280, fhd150.LogicalWidthDip);
+        Assert.Equal(720, fhd150.LogicalHeightDip);
+
+        // 1920x1080 @ 125% laptop (1536x864 logical) & 2880x1800 @ 200% OLED laptop (1440x900 logical)
+        var fhd125 = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 60, dpiScale: 1.25, isLaptop: true);
+        Assert.Equal(DisplayClass.StandardLaptop, fhd125.DisplayClass);
+        Assert.Equal(0.96, fhd125.WidgetScale, precision: 2);
+        Assert.Equal(228, fhd125.RecommendedWidthDip);
+
+        var oled200 = DisplayProfileResolver.Recommend(2880, 1800, taskbarHeightPx: 96, dpiScale: 2.0, isLaptop: true);
+        Assert.Equal(DisplayClass.StandardLaptop, oled200.DisplayClass);
+        Assert.Equal(0.96, oled200.WidgetScale, precision: 2);
+        Assert.Equal(228, oled200.RecommendedWidthDip);
+
+        // 2560x1440 @ 100% desktop
+        var qhd = DisplayProfileResolver.Recommend(2560, 1440, taskbarHeightPx: 48, dpiScale: 1.0, isLaptop: false);
+        Assert.Equal(DisplayClass.QhdHiDpiDesktop, qhd.DisplayClass);
+        Assert.Equal(1.00, qhd.WidgetScale, precision: 2);
+        Assert.Equal(248, qhd.RecommendedWidthDip);
+
+        // 3440x1440 @ 100% ultrawide
+        var uw = DisplayProfileResolver.Recommend(3440, 1440, taskbarHeightPx: 48, dpiScale: 1.0, isLaptop: false);
+        Assert.Equal(DisplayClass.UltrawideOr4K, uw.DisplayClass);
+        Assert.Equal(1.08, uw.WidgetScale, precision: 2);
+        Assert.Equal(276, uw.RecommendedWidthDip);
+
+        // Compact 40px taskbar caps MaxSafeScaleForTaskbar at 1.00x
+        var tightBar = DisplayProfileResolver.Recommend(1920, 1080, taskbarHeightPx: 40, dpiScale: 1.0, isLaptop: true);
+        Assert.Equal(1.00, tightBar.MaxSafeScaleForTaskbar, precision: 2);
+
+        // OEM manufacturer normalization
+        Assert.Equal("ASUS", DisplayProfileResolver.NormalizeManufacturer("ASUSTeK COMPUTER INC."));
+        Assert.Equal("Lenovo", DisplayProfileResolver.NormalizeManufacturer("LENOVO"));
+        Assert.Equal("HP", DisplayProfileResolver.NormalizeManufacturer("Hewlett-Packard"));
+        Assert.Equal("Dell", DisplayProfileResolver.NormalizeManufacturer("Dell Inc."));
+        Assert.Equal("MSI", DisplayProfileResolver.NormalizeManufacturer("Micro-Star International Co., Ltd."));
+        Assert.Equal("Laptop", new HardwareDeviceInfo("To be filled by O.E.M.", "System Product Name", IsLaptop: true).FormatShortName(AppLanguage.English));
+        Assert.Equal("Masaüstü", new HardwareDeviceInfo("Default string", "Default string", IsLaptop: false).FormatShortName(AppLanguage.Turkish));
+    }
+
+    [Fact]
+    public void TaskbarLayoutSolver_AutoAdaptsWidthAndScaleOnHighDpiLaptopVsUltrawide()
+    {
+        var autoSettings = new AppSettings
+        {
+            Alignment = TaskbarAlignment.Left,
+            WidgetLayout = WidgetLayoutStyle.Standard,
+            WidgetWidth = 248,
+            AutoAdaptDisplayScale = true
+        };
+
+        // 1920x1080 @ 150% laptop (centered Win11 taskbar)
+        var laptopZone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1008, 1920, 1080),
+            StartRect: new PixelRect(720, 1008, 792, 1080),
+            TaskListRect: new PixelRect(792, 1008, 1200, 1080),
+            TrayNotifyRect: new PixelRect(1600, 1008, 1920, 1080),
+            DpiScale: 1.5,
+            IsSecondary: false,
+            IsTaskbarCentered: true,
+            MonitorWidthPx: 1920,
+            MonitorHeightPx: 1080,
+            IsLaptop: true);
+
+        var laptopSolved = TaskbarLayoutSolver.Solve(laptopZone, autoSettings);
+        Assert.True(laptopSolved.FitsCleanly);
+        Assert.Equal(0.92, laptopSolved.EffectiveScale, precision: 2);
+        Assert.Equal(312, laptopSolved.WidthPx); // 208 DIP * 1.5 = 312 px
+
+        // 3440x1440 @ 100% ultrawide desktop
+        var uwZone = new TaskbarZoneSnapshot(
+            TaskbarRect: new PixelRect(0, 1392, 3440, 1440),
+            StartRect: new PixelRect(1400, 1392, 1448, 1440),
+            TaskListRect: new PixelRect(1448, 1392, 2040, 1440),
+            TrayNotifyRect: new PixelRect(3180, 1392, 3440, 1440),
+            DpiScale: 1.0,
+            IsSecondary: false,
+            IsTaskbarCentered: true,
+            MonitorWidthPx: 3440,
+            MonitorHeightPx: 1440,
+            IsLaptop: false);
+
+        var uwSolved = TaskbarLayoutSolver.Solve(uwZone, autoSettings);
+        Assert.True(uwSolved.FitsCleanly);
+        Assert.Equal(1.08, uwSolved.EffectiveScale, precision: 2);
+        Assert.Equal(276, uwSolved.WidthPx);
+
+        // Manual override respects user's scale & width
+        var manualSettings = autoSettings.Clone();
+        manualSettings.AutoAdaptDisplayScale = false;
+        manualSettings.WidgetScale = 1.15;
+        manualSettings.WidgetWidth = 260;
+
+        var manualSolved = TaskbarLayoutSolver.Solve(uwZone, manualSettings);
+        Assert.Equal(1.15, manualSolved.EffectiveScale, precision: 2);
+        Assert.Equal(260, manualSolved.WidthPx);
+    }
+
+    [Fact]
+    public void AppSettings_AutoDisplayScaleAndWidgetScale_RoundTripAndPerMonitorOverride()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_DisplayScale_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            var settings = new SettingsService(filePath);
+            settings.Update(s =>
+            {
+                s.AutoAdaptDisplayScale = false;
+                s.WidgetScale = 2.5; // Clamped to 1.30
+                s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    AutoAdaptDisplayScale = true,
+                    WidgetScale = 0.4 // Clamped to 0.80
+                });
+            });
+            settings.FlushPendingSave();
+
+            var reloaded = new SettingsService(filePath);
+            Assert.False(reloaded.Current.AutoAdaptDisplayScale);
+            Assert.Equal(1.30, reloaded.Current.WidgetScale, precision: 2);
+
+            var mon2 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY2");
+            Assert.True(mon2.AutoAdaptDisplayScale);
+            Assert.Equal(0.80, mon2.WidgetScale, precision: 2);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsWindow_DisplayScaleControls_WorkWithoutDuplicateComboBoxes()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ScaleUi_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                var window = new SettingsWindow(settings, [], ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                // Verify zero duplicate ComboBoxes were introduced
+                Assert.Equal(3, CountLogicalComboBoxes(window.PageGeneralElement));
+                Assert.Equal(6, CountLogicalComboBoxes(window.PageTaskbarElement));
+
+                Assert.False(string.IsNullOrWhiteSpace(window.DisplayProfileBannerTextForTest.Text));
+                Assert.True(window.ChkAutoDisplayScaleForTest.IsChecked);
+                Assert.False(window.WidgetScaleSliderForTest.IsEnabled);
+
+                // Disabling auto scale enables manual scale slider
+                window.ChkAutoDisplayScaleForTest.IsChecked = false;
+                FlushDispatcher();
+                Assert.True(window.WidgetScaleSliderForTest.IsEnabled);
+                Assert.False(settings.Current.AutoAdaptDisplayScale);
+
+                // One-click optimizer re-enables auto scale and applies recommended width/scale
+                window.ClickOptimizeDisplayForTest();
+                FlushDispatcher();
+                Assert.True(window.ChkAutoDisplayScaleForTest.IsChecked);
+                Assert.True(settings.Current.AutoAdaptDisplayScale);
+
+                // Bilingual search finds Display Scaling on Page 1
+                Assert.Contains(window.SearchSettingsForTest("çözünürlük"), r => r.PageIndex == 1);
+                Assert.Contains(window.SearchSettingsForTest("dpi"), r => r.PageIndex == 1);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

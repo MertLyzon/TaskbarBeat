@@ -86,6 +86,8 @@ public partial class WidgetWindow : Window
     private string _lastThumbnailKey = string.Empty;
     private WidgetLayoutStyle? _effectiveLayoutOverride;
     private WidgetLayoutStyle? _layoutOverrideSource;
+    private double _effectiveDisplayScale = 1.0;
+    private double _lastAppliedScaleKey = -1;
     private Storyboard? _eqStoryboard;
     private Storyboard? _titleMarquee;
     private Storyboard? _artistMarquee;
@@ -144,6 +146,7 @@ public partial class WidgetWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closed += OnClosed;
+        DpiChanged += OnDpiChanged;
 
         _mediaService.MediaChanged += OnMediaChanged;
         _settingsService.SettingsChanged += OnSettingsChanged;
@@ -162,6 +165,8 @@ public partial class WidgetWindow : Window
     internal Canvas VisualizerCanvasElement => VisualizerCanvas;
     internal Border EqBadgeElement => EqBadge;
     internal Rectangle[] VisualizerBarsForTest => _visualizerBars;
+    internal double EffectiveDisplayScaleForTest => _effectiveDisplayScale;
+    internal double TitleFontSizeForTest => TitleText.FontSize;
     internal TextBlock ArtistTextElement => ArtistText;
     internal MenuItem CtxTaskbarLyricsElement => CtxTaskbarLyrics;
     internal ContextMenu WidgetContextMenuElement => WidgetContextMenu;
@@ -444,9 +449,16 @@ public partial class WidgetWindow : Window
         SyncProgressTimer();
     }
 
+    private void OnDpiChanged(object sender, DpiChangedEventArgs e)
+    {
+        _taskbarTracker.InvalidateCache();
+        RefreshNow();
+    }
+
     private void OnClosed(object? sender, EventArgs e)
     {
         DismissContextMenu();
+        DpiChanged -= OnDpiChanged;
         _progressTimer.Stop();
         _visualizerService.UnregisterConsumer(RenderVisualizerFrame);
         _eqStoryboard?.Stop();
@@ -720,8 +732,28 @@ public partial class WidgetWindow : Window
         return brush;
     }
 
+    private void ApplyDisplayScale(WidgetLayoutStyle activeLayout, double scale, double widgetHeightDip)
+    {
+        double s = Math.Clamp(scale, 0.80, 1.30);
+        double artSize = Math.Clamp(Math.Round(28.0 * s), 22.0, Math.Max(22.0, widgetHeightDip - 6.0));
+        ArtContainer.Width = artSize;
+        ArtContainer.Height = artSize;
+        ArtBorder.CornerRadius = new CornerRadius(Math.Round(Math.Clamp(6.0 * s, 4.0, 8.0)));
+        ArtFallbackIcon.FontSize = Math.Round(13.0 * s, 1);
+        EqBadge.Width = Math.Round(13.0 * s);
+        EqBadge.Height = Math.Round(11.0 * s);
+        TitleText.FontSize = Math.Round((activeLayout == WidgetLayoutStyle.CompactSingleLine ? 12.0 : 11.5) * s, 1);
+        TitleClip.Height = Math.Ceiling((activeLayout == WidgetLayoutStyle.CompactSingleLine ? 17.0 : 16.0) * s);
+        ArtistText.FontSize = Math.Round(10.0 * s, 1);
+        ArtistClip.Height = Math.Ceiling(13.0 * s);
+    }
+
     private void ApplyLayoutChrome(WidgetLayoutStyle activeLayout)
     {
+        double widgetHeightDip = _lastOwnPlacement.HeightPx > 0
+            ? _lastOwnPlacement.HeightPx / Math.Max(0.5, _lastOwnPlacement.DpiScale)
+            : 38.0;
+
         if (activeLayout == WidgetLayoutStyle.ArtOnly)
         {
             Grid.SetColumnSpan(ArtContainer, 3);
@@ -729,8 +761,7 @@ public partial class WidgetWindow : Window
             ArtContainer.Margin = new Thickness(0);
             ArtContainer.HorizontalAlignment = HorizontalAlignment.Center;
             ArtContainer.VerticalAlignment = VerticalAlignment.Center;
-            ArtContainer.Width = 28;
-            ArtContainer.Height = 28;
+            ApplyDisplayScale(activeLayout, _effectiveDisplayScale, widgetHeightDip);
             TextColumnGrid.Visibility = Visibility.Collapsed;
             AlwaysControlsPanel.Visibility = Visibility.Collapsed;
             ProgressHost.Margin = new Thickness(7, 0, 7, 1);
@@ -742,23 +773,10 @@ public partial class WidgetWindow : Window
         ArtContainer.Margin = new Thickness(0, 0, 8, 0);
         ArtContainer.HorizontalAlignment = HorizontalAlignment.Left;
         ArtContainer.VerticalAlignment = VerticalAlignment.Center;
-        ArtContainer.Width = 28;
-        ArtContainer.Height = 28;
         TextColumnGrid.Visibility = Visibility.Visible;
         ProgressHost.Margin = new Thickness(6, 0, 6, 1);
-
-        if (activeLayout == WidgetLayoutStyle.CompactSingleLine)
-        {
-            TitleClip.Height = 17;
-            TitleText.FontSize = 12;
-            Canvas.SetTop(TitleText, 0.5);
-        }
-        else
-        {
-            TitleClip.Height = 16;
-            TitleText.FontSize = 11.5;
-            Canvas.SetTop(TitleText, 0.0);
-        }
+        Canvas.SetTop(TitleText, activeLayout == WidgetLayoutStyle.CompactSingleLine ? 0.5 : 0.0);
+        ApplyDisplayScale(activeLayout, _effectiveDisplayScale, widgetHeightDip);
     }
 
     private void AnimateArtHoverScale(double target)
@@ -1007,6 +1025,17 @@ public partial class WidgetWindow : Window
 
         var settings = globalSettings.ResolveForMonitor(_boundMonitorDevice ?? placement.DeviceName);
         bool monitorEnabled = globalSettings.IsMonitorEnabled(_boundMonitorDevice ?? placement.DeviceName);
+
+        double newScale = placement.EffectiveScale > 0 ? placement.EffectiveScale : 1.0;
+        double widgetHeightDip = placement.HeightPx > 0 ? placement.HeightPx / Math.Max(0.5, placement.DpiScale) : 38.0;
+        double scaleKey = Math.Round(newScale * 100.0) * 1000.0 + Math.Round(widgetHeightDip);
+        if (Math.Abs(newScale - _effectiveDisplayScale) > 0.005 || Math.Abs(scaleKey - _lastAppliedScaleKey) > 0.5)
+        {
+            _effectiveDisplayScale = newScale;
+            _lastAppliedScaleKey = scaleKey;
+            ApplyDisplayScale(GetActiveLayout(settings), _effectiveDisplayScale, widgetHeightDip);
+            _lastMarqueeKey = string.Empty;
+        }
 
         if (_effectiveLayoutOverride != placement.EffectiveLayout || _layoutOverrideSource != settings.WidgetLayout)
         {

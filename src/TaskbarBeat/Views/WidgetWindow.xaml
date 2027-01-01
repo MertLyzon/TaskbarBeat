@@ -12,6 +12,8 @@
         ResizeMode="NoResize"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
         MouseEnter="Root_MouseEnter"
         MouseLeave="Root_MouseLeave"
         MouseLeftButtonUp="Root_MouseLeftButtonUp"

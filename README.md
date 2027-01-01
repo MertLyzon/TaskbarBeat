@@ -1,6 +1,6 @@
-# TaskbarBeat v3.0
+# TaskbarBeat v3.1
 
-A **100% free, open-source (MIT)** Windows 11 **Fluent 2** media & OSD suite — combining a native taskbar Now Playing widget with per-display profiles, real-time WASAPI audio visualizer, Acrylic media flyout, audio output switcher, playback history, seek hover preview, compact mini-float player, Lock Keys & Volume OSD, and app filtering with zero paywalls, zero API keys, and zero telemetry.
+A **100% free, open-source (MIT)** Windows 11 **Fluent 2** media & OSD suite — combining a DPI-adaptive taskbar Now Playing widget with per-display profiles, real-time WASAPI audio visualizer, Acrylic media flyout, audio output switcher, playback history, seek hover preview, compact mini-float player, Lock Keys & Volume OSD, and app filtering with zero paywalls, zero API keys, and zero telemetry.
 
 Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Opera), Apple Music, TIDAL, Deezer, VLC, Media Player**, and every app using Windows System Media Transport Controls (SMTC).
 
@@ -10,24 +10,25 @@ Works out of the box with **Spotify, YouTube (Chrome, Edge, Firefox, Brave, Oper
 
 Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/latest)** page and choose one of the two options:
 
-1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-3.0.0.exe`** and double-click to install.
+1. **Windows Installer (Recommended):** Download **`TaskbarBeat-Setup-3.1.0.exe`** and double-click to install.
    - Self-contained (.NET 8 runtime included — no extra downloads)
    - Per-user installation (no admin UAC prompt required)
    - English & Turkish setup wizard, optional *Start with Windows*, Start Menu shortcut, and clean uninstaller
-2. **Portable ZIP:** Download **`TaskbarBeat-3.0.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
+2. **Portable ZIP:** Download **`TaskbarBeat-3.1.0-win-x64-portable.zip`**, extract anywhere, and run `TaskbarBeat.exe`.
 
 ---
 
 ## Features (100% Free & Unlocked)
 
 - **Native Windows 11 Fluent 2 Glass (Mica & Acrylic)** — Real DWM `DWMWA_SYSTEMBACKDROP_TYPE` Acrylic blur on the Media Flyout, Lock Keys OSD, and Volume OSD, plus Mica backdrop on the left-sidebar Settings window. Automatically syncs with Windows Dark/Light themes and extracts adaptive accent colors from album art.
+- **Adaptive Display & DPI Scaling Engine (`PerMonitorV2`)** — True per-monitor V2 DPI awareness with ClearType display text formatting, automatic hardware/laptop & resolution detection, per-display auto-scaling (`CompactLaptop`, `StandardLaptop`, `FullHdDesktop`, `QhdHiDpiDesktop`, `UltrawideOr4K`), manual `80%–130%` widget scale slider, one-click *Optimize for This Display*, and compact-screen Media Flyout width adaptation (`324px` on `≤1366×768` displays).
 - **Taskbar "Now Playing" Widget**
   - Docks cleanly into the bottom-left Widgets slot (or bottom-right next to the tray).
   - Supports **Primary**, **Secondary**, or **All Displays simultaneously** with **independent per-display profiles** (e.g., *Solid Card / Standard* on Display 1 and *Seamless / Icon Only* on Display 2).
   - **Zero-Overlap Geometry Engine (`TaskbarLayoutSolver`)** — Directly measures real Windows 11 taskbar child bounds (`Start`, app icons, `TrayNotifyWnd`), handles uninitialized Windows 11 secondary taskbar bounds cleanly, and reserves secondary-monitor clock space, with smart auto-flip and crowded-taskbar fallback (`Art Only`).
   - Per-monitor fullscreen hiding (fullscreen games/videos on Display 2 won't hide Display 1), automatic Windows 11 taskbar Z-order recovery after Alt+Tab/app switches, and cursor-over-slot reveal when hidden.
   - Smooth marquee scrolling for long track titles, slim live progress bar, hover/always/minimal controls, and configurable auto-hide grace delay (`0s–30s`).
-- **Real-Time WASAPI Audio Visualizer (Free)** — Live FFT spectrum bars reacting to system audio in both the taskbar widget and media flyout (*Classic Bars*, *Mirrored*, *Subtle Glow* styles + adjustable sensitivity; 0% CPU when paused).
+- **Real-Time WASAPI Audio Visualizer (Free)** — Shared-clock 30 fps FFT spectrum bars synchronized across both the taskbar widget and media flyout (*Classic Bars*, *Mirrored*, *Subtle Glow* styles + adjustable sensitivity + automatic loopback restart on output device switch; 0% CPU when paused).
 - **Acrylic Media Flyout + Detachable Floating Mini-Player**
   - Smooth slide + fade entrance from the taskbar and auto-pop on hardware Media Keys (`Play/Pause`, `Next`, `Previous`) with hover-aware auto-dismiss.
   - **Unified Fluent 2 Inline Source Switcher** — Switch between 2–3 open players with a compact segmented control (`[● Spotify | Chrome]`) right in the header (click the active tab to focus that app; `< 1/N >` fallback for 4+ players).
@@ -36,7 +37,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
   - Click the top-right **Pin / Unpin** button to pop it out into a draggable, always-on-top **Floating Mini-Player** — and collapse it further into **Compact Mini-Float Mode** (`304px` sleek horizontal strip, double-click the drag handle or click the collapse button).
 - **Lock Keys OSD** — Native Windows 11 Acrylic pill indicator when toggling **Caps Lock**, **Num Lock**, or **Scroll Lock** (6 screen positions + live preview).
 - **Native Windows 11 Seamless Blending (TranslucentTB / Windhawk / RoundedTB Friendly)** — Transparent-until-hovered `Seamless` style by default, plus `Glass Pill` and `Solid Card`; `Standard`, `Compact Single-Line`, and `Art Only` layouts; WinUI 3 elevation borders & full Fluent 2 Dark/Light right-click context menu.
-- **100% Free Live Synced Lyrics (LRCLIB)** — Real-time 3-line synced lyrics panel inside the media flyout plus optional live lyric subtitle right on the taskbar widget!
+- **100% Free Live Synced Lyrics (LRCLIB)** — Real-time 3-line synced lyrics panel inside the media flyout plus optional live lyric subtitle right on the taskbar widget (with 1-click toggle from the widget and system tray context menus).
 - **Per-App + System Master Volume Control** — Toggle between controlling the active player's volume independently (e.g., Spotify or Chrome) or System Master Volume directly inside the flyout.
 - **Optional Acrylic Volume OSD & Global Hotkeys** — Sleek focus-safe Volume OSD pill + optional `Ctrl+Alt+Space` (Play/Pause), `Ctrl+Alt+Left/Right` (Prev/Next), `Ctrl+Alt+M` (Flyout), `Ctrl+Alt+F` (Floating Mode) for 60%/TKL keyboards.
 - **Settings Backup (JSON Export / Import)** — Back up and restore all settings from *Settings → General*.
@@ -53,7 +54,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 | **Left-click widget** | Toggle Acrylic media flyout |
 | **Middle-click widget** | Play / Pause |
 | **Mouse wheel on widget** | Switch between active media apps (when 2+ are open) |
-| **Right-click widget** | Quick menu (Play/Pause, Prev, Next, Switch Source, Open App, Detach, Settings, Exit) |
+| **Right-click widget / flyout** | Native cursor-anchored quick menu in docked, floating, and compact modes (Play/Pause, Prev, Next, Switch Source, Sleep Timer, Taskbar Lyrics, Appearance, Detach/Dock, Settings, Exit) |
 | **Hover widget** | Reveal playback controls (in *On Hover* mode) |
 | **Hardware Media Keys** | Auto-pop Acrylic media flyout (configurable) |
 | **Caps / Num / Scroll Lock** | Show Acrylic Lock Keys OSD (configurable) |
@@ -74,9 +75,9 @@ dotnet run --project src/TaskbarBeat/TaskbarBeat.csproj -c Release
 
 ### Build Installer & Portable ZIP
 ```powershell
-.\scripts\publish.ps1 -Version 3.0.0
+.\scripts\publish.ps1 -Version 3.1.0
 ```
-Outputs `publish/release/TaskbarBeat-Setup-3.0.0.exe` (Inno Setup) and `publish/release/TaskbarBeat-3.0.0-win-x64-portable.zip`.
+Outputs `publish/release/TaskbarBeat-Setup-3.1.0.exe` (Inno Setup) and `publish/release/TaskbarBeat-3.1.0-win-x64-portable.zip`.
 
 ---
 

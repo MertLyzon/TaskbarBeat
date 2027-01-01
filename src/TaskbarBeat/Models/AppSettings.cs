@@ -93,6 +93,8 @@ public sealed class MonitorWidgetProfile
     public double WidgetWidth { get; set; } = 248;
     public int LeftOffsetPx { get; set; } = 12;
     public int VerticalOffsetPx { get; set; } = 0;
+    public bool AutoAdaptDisplayScale { get; set; } = true;
+    public double WidgetScale { get; set; } = 1.0;
 
     public MonitorWidgetProfile Clone() => new()
     {
@@ -103,7 +105,9 @@ public sealed class MonitorWidgetProfile
         ControlMode = ControlMode,
         WidgetWidth = WidgetWidth,
         LeftOffsetPx = LeftOffsetPx,
-        VerticalOffsetPx = VerticalOffsetPx
+        VerticalOffsetPx = VerticalOffsetPx,
+        AutoAdaptDisplayScale = AutoAdaptDisplayScale,
+        WidgetScale = WidgetScale
     };
 
     public void Clamp()
@@ -111,6 +115,7 @@ public sealed class MonitorWidgetProfile
         WidgetWidth = Math.Clamp(WidgetWidth, 180, 380);
         LeftOffsetPx = Math.Clamp(LeftOffsetPx, 0, 400);
         VerticalOffsetPx = Math.Clamp(VerticalOffsetPx, -8, 8);
+        WidgetScale = Math.Clamp(WidgetScale, 0.80, 1.30);
     }
 
     public static MonitorWidgetProfile FromGlobal(AppSettings s) => new()
@@ -122,7 +127,9 @@ public sealed class MonitorWidgetProfile
         ControlMode = s.ControlMode,
         WidgetWidth = s.WidgetWidth,
         LeftOffsetPx = s.LeftOffsetPx,
-        VerticalOffsetPx = s.VerticalOffsetPx
+        VerticalOffsetPx = s.VerticalOffsetPx,
+        AutoAdaptDisplayScale = s.AutoAdaptDisplayScale,
+        WidgetScale = s.WidgetScale
     };
 }
 
@@ -147,6 +154,8 @@ public sealed class AppSettings
     public double WidgetWidth { get; set; } = 248;
     public int LeftOffsetPx { get; set; } = 12;
     public int VerticalOffsetPx { get; set; } = 0;
+    public bool AutoAdaptDisplayScale { get; set; } = true;
+    public double WidgetScale { get; set; } = 1.0;
 
     // Media Flyout & Floating Mode
     public bool IsFloatingMode { get; set; } = false;
@@ -224,6 +233,8 @@ public sealed class AppSettings
         WidgetWidth = WidgetWidth,
         LeftOffsetPx = LeftOffsetPx,
         VerticalOffsetPx = VerticalOffsetPx,
+        AutoAdaptDisplayScale = AutoAdaptDisplayScale,
+        WidgetScale = WidgetScale,
         IsFloatingMode = IsFloatingMode,
         IsCompactFloating = IsCompactFloating,
         FloatingLeft = FloatingLeft,
@@ -277,6 +288,7 @@ public sealed class AppSettings
         WidgetWidth = Math.Clamp(WidgetWidth, 180, 380);
         LeftOffsetPx = Math.Clamp(LeftOffsetPx, 0, 400);
         VerticalOffsetPx = Math.Clamp(VerticalOffsetPx, -8, 8);
+        WidgetScale = Math.Clamp(WidgetScale, 0.80, 1.30);
 
         var normalized = new Dictionary<string, MonitorWidgetProfile>(StringComparer.OrdinalIgnoreCase);
         if (MonitorProfiles is not null)
@@ -337,6 +349,8 @@ public sealed class AppSettings
         merged.WidgetWidth = profile.WidgetWidth;
         merged.LeftOffsetPx = profile.LeftOffsetPx;
         merged.VerticalOffsetPx = profile.VerticalOffsetPx;
+        merged.AutoAdaptDisplayScale = profile.AutoAdaptDisplayScale;
+        merged.WidgetScale = profile.WidgetScale;
         merged.Clamp();
         return merged;
     }
