@@ -109,8 +109,8 @@
             <!-- Soft ambient radial tint from album cover -->
             <Border x:Name="AmbientTint" IsHitTestVisible="False" />
 
-            <StackPanel Margin="16,10,16,14">
-                <!-- Subtle drag handle visible in Floating Mode -->
+            <StackPanel x:Name="FullContentPanel" Margin="16,10,16,14">
+                <!-- Subtle drag handle visible in Floating Mode (double-click toggles Compact Mini-Float) -->
                 <Border x:Name="DragHandle"
                         Width="38"
                         Height="4"
@@ -119,6 +119,7 @@
                         Margin="0,0,0,8"
                         Opacity="0.38"
                         Cursor="SizeAll"
+                        MouseLeftButtonDown="DragHandle_MouseLeftButtonDown"
                         Visibility="Collapsed" />
 
                 <!-- Top row: Source badge + switcher + detach/dock + settings -->
@@ -204,12 +205,27 @@
                                 Click="CopyTrackBtn_Click">
                             <TextBlock x:Name="CopyTrackGlyph" Text="&#xE8C8;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
                         </Button>
+                        <Button x:Name="HistoryBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="26" Height="26"
+                                Margin="0,0,1,0"
+                                Click="HistoryToggle_Click">
+                            <TextBlock x:Name="HistoryGlyph" Text="&#xE81C;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                        </Button>
                         <Button x:Name="LyricsToggleBtn"
                                 Style="{StaticResource FlyoutIconButton}"
                                 Width="26" Height="26"
                                 Margin="0,0,1,0"
                                 Click="LyricsToggle_Click">
                             <TextBlock x:Name="LyricsToggleGlyph" Text="&#xE8D2;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                        </Button>
+                        <Button x:Name="CompactToggleBtn"
+                                Style="{StaticResource FlyoutIconButton}"
+                                Width="26" Height="26"
+                                Margin="0,0,1,0"
+                                Visibility="Collapsed"
+                                Click="CompactToggle_Click">
+                            <TextBlock Text="&#xE73F;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
                         </Button>
                         <Button x:Name="FloatToggleBtn"
                                 Style="{StaticResource FlyoutIconButton}"
@@ -234,55 +250,103 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border x:Name="CoverBorder"
-                            Grid.Column="0"
-                            Width="68" Height="68"
-                            CornerRadius="8"
-                            BorderThickness="1"
-                            BorderBrush="#24FFFFFF"
-                            ClipToBounds="True"
-                            Cursor="Hand"
-                            Margin="0,0,14,0"
-                            MouseEnter="CoverBorder_MouseEnter"
-                            MouseLeave="CoverBorder_MouseLeave"
-                            MouseLeftButtonUp="OpenApp_Click">
-                        <Grid>
-                            <TextBlock x:Name="CoverFallbackIcon"
-                                       Text="&#xE8D6;"
-                                       FontFamily="{DynamicResource IconFont}"
-                                       FontSize="24"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" />
-                            <Image x:Name="CoverImage"
-                                   Stretch="UniformToFill"
-                                   RenderTransformOrigin="0.5,0.5"
-                                   RenderOptions.BitmapScalingMode="HighQuality">
-                                <Image.RenderTransform>
-                                    <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
-                                </Image.RenderTransform>
-                            </Image>
-                        </Grid>
-                    </Border>
+                    <Grid Grid.Column="0" Width="76" Height="76" Margin="0,0,14,0">
+                        <Border x:Name="CoverBorder"
+                                CornerRadius="10"
+                                BorderThickness="1"
+                                BorderBrush="#26FFFFFF"
+                                ClipToBounds="True"
+                                Cursor="Hand"
+                                MouseEnter="CoverBorder_MouseEnter"
+                                MouseLeave="CoverBorder_MouseLeave"
+                                MouseLeftButtonUp="OpenApp_Click">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.28" Color="#000000" />
+                            </Border.Effect>
+                            <Grid>
+                                <TextBlock x:Name="CoverFallbackIcon"
+                                           Text="&#xE8D6;"
+                                           FontFamily="{DynamicResource IconFont}"
+                                           FontSize="26"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                                <Image x:Name="CoverImage"
+                                       Stretch="UniformToFill"
+                                       RenderTransformOrigin="0.5,0.5"
+                                       RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.RenderTransform>
+                                        <ScaleTransform x:Name="CoverScale" ScaleX="1" ScaleY="1" />
+                                    </Image.RenderTransform>
+                                </Image>
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="FlyoutEqBadge"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Width="18"
+                                Height="14"
+                                CornerRadius="4"
+                                Margin="0,0,-2,-2"
+                                Background="#DC121216"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False">
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Bottom"
+                                        Margin="0,0,0,2.5">
+                                <Rectangle x:Name="FlyoutEqBar1" Width="2.5" Height="6" RadiusX="1" RadiusY="1" Margin="0,0,1.5,0" VerticalAlignment="Bottom" />
+                                <Rectangle x:Name="FlyoutEqBar2" Width="2.5" Height="9" RadiusX="1" RadiusY="1" Margin="0,0,1.5,0" VerticalAlignment="Bottom" />
+                                <Rectangle x:Name="FlyoutEqBar3" Width="2.5" Height="5" RadiusX="1" RadiusY="1" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Name="FlyoutTitleText"
-                                   FontSize="14.5"
+                                   FontSize="15"
                                    FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"
                                    Text="Medya yok" />
                         <TextBlock x:Name="FlyoutArtistText"
-                                   FontSize="12"
+                                   FontSize="12.5"
                                    Margin="0,2,0,0"
                                    TextTrimming="CharacterEllipsis"
                                    Text="" />
                         <TextBlock x:Name="FlyoutAlbumText"
-                                   FontSize="10.5"
+                                   FontSize="11"
                                    Margin="0,2,0,0"
                                    Opacity="0.72"
                                    TextTrimming="CharacterEllipsis"
                                    Text="" />
                     </StackPanel>
                 </Grid>
+
+                <!-- Recent Playback History Drawer -->
+                <Border x:Name="HistoryPanel"
+                        CornerRadius="8"
+                        Padding="10,8"
+                        Margin="0,0,0,8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource FluentBorder}"
+                        Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock x:Name="HistoryHeaderText" Text="Son Çalınanlar" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button x:Name="HistoryClearBtn"
+                                    Style="{StaticResource FlyoutIconButton}"
+                                    HorizontalAlignment="Right"
+                                    Padding="6,2"
+                                    FontSize="10.5"
+                                    Click="HistoryClearBtn_Click"
+                                    Content="Temizle" />
+                        </Grid>
+                        <TextBlock x:Name="HistoryEmptyText" Text="Henüz kayıtlı parça yok" FontSize="11" Opacity="0.65" Visibility="Collapsed" />
+                        <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="HistoryItemsPanel" />
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
 
                 <!-- Live Synced Lyrics Panel (LRCLIB, 100% free) -->
                 <Border x:Name="LyricsPanel"
@@ -306,8 +370,20 @@
                         IsHitTestVisible="False"
                         Visibility="Collapsed" />
 
-                <!-- Seekable Timeline with Quick -10s / +10s Skip -->
+                <!-- Seekable Timeline with Quick -10s / +10s Skip and Hover Preview -->
                 <StackPanel x:Name="TimelinePanel" Margin="0,0,0,8" MouseWheel="TimelinePanel_MouseWheel" Background="Transparent">
+                    <Canvas Height="0" Panel.ZIndex="10" IsHitTestVisible="False">
+                        <Border x:Name="SeekPreviewBadge"
+                                Canvas.Top="-24"
+                                CornerRadius="5"
+                                Padding="6,2"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource FluentElevationBorder}"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                            <TextBlock x:Name="SeekPreviewText" FontSize="10" FontWeight="SemiBold" Text="0:00" />
+                        </Border>
+                    </Canvas>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -332,6 +408,8 @@
                                 Value="0"
                                 IsMoveToPointEnabled="False"
                                 VerticalAlignment="Center"
+                                MouseMove="SeekSlider_MouseMove"
+                                MouseLeave="SeekSlider_MouseLeave"
                                 PreviewMouseLeftButtonDown="SeekSlider_PreviewMouseLeftButtonDown"
                                 PreviewMouseMove="SeekSlider_PreviewMouseMove"
                                 PreviewMouseLeftButtonUp="SeekSlider_PreviewMouseLeftButtonUp"
@@ -432,12 +510,16 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Volume Row (Per-App / Master toggle pill) -->
-                <Grid x:Name="VolumePanel" Margin="2,4,2,0" Background="Transparent" MouseWheel="VolumePanel_MouseWheel">
+                <!-- Subtle Fluent Divider -->
+                <Border Height="1" Background="{DynamicResource FluentBorder}" Margin="2,4,2,6" Opacity="0.7" />
+
+                <!-- Volume Row (Per-App / Master toggle pill + Audio Output Switcher) -->
+                <Grid x:Name="VolumePanel" Margin="2,2,2,0" Background="Transparent" MouseWheel="VolumePanel_MouseWheel">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
@@ -477,8 +559,87 @@
                             MouseLeftButtonUp="VolumeModeBadge_Click">
                         <TextBlock x:Name="VolumeModeText" FontSize="9.5" FontWeight="SemiBold" Text="Sistem" />
                     </Border>
+
+                    <Button x:Name="AudioOutputBtn"
+                            Grid.Column="4"
+                            Style="{StaticResource FlyoutIconButton}"
+                            Width="26" Height="26"
+                            Margin="4,0,0,0"
+                            Click="AudioOutputBtn_Click">
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="AudioOutputMenu" Style="{StaticResource FluentContextMenu}" />
+                        </Button.ContextMenu>
+                        <TextBlock Text="&#xE7F5;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" />
+                    </Button>
                 </Grid>
             </StackPanel>
+
+            <!-- Compact Mini-Float Mode -->
+            <Grid x:Name="CompactFloatPanel" Margin="10,8" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="CompactCoverBorder"
+                        Grid.Column="0"
+                        Width="40" Height="40"
+                        CornerRadius="7"
+                        BorderThickness="1"
+                        BorderBrush="#24FFFFFF"
+                        ClipToBounds="True"
+                        Cursor="Hand"
+                        Margin="0,0,10,0"
+                        MouseLeftButtonUp="OpenApp_Click">
+                    <Grid>
+                        <TextBlock x:Name="CompactCoverFallback"
+                                   Text="&#xE8D6;"
+                                   FontFamily="{DynamicResource IconFont}"
+                                   FontSize="15"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                        <Image x:Name="CompactCoverImage"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                    <TextBlock x:Name="CompactTitleText" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Text="Medya yok" />
+                    <TextBlock x:Name="CompactArtistText" FontSize="10.5" Opacity="0.78" TextTrimming="CharacterEllipsis" Text="" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="CompactPrevBtn" Style="{StaticResource FlyoutIconButton}" Width="24" Height="24" Click="PrevBtn_Click">
+                        <TextBlock Text="&#xE892;" FontFamily="{DynamicResource IconFont}" FontSize="10.5" />
+                    </Button>
+                    <Button x:Name="CompactPlayPauseBtn" Width="30" Height="30" Margin="2,0" Cursor="Hand" Focusable="False" Click="PlayPauseBtn_Click">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="CBtn" Background="{TemplateBinding Background}" CornerRadius="15">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="CBtn" Property="Opacity" Value="0.88" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="CompactPlayPauseGlyph" Text="&#xE768;" FontFamily="{DynamicResource IconFont}" FontSize="11.5" Foreground="#FFFFFF" />
+                    </Button>
+                    <Button x:Name="CompactNextBtn" Style="{StaticResource FlyoutIconButton}" Width="24" Height="24" Click="NextBtn_Click">
+                        <TextBlock Text="&#xE893;" FontFamily="{DynamicResource IconFont}" FontSize="10.5" />
+                    </Button>
+                    <Button x:Name="CompactExpandBtn" Style="{StaticResource FlyoutIconButton}" Width="22" Height="22" Margin="2,0,0,0" Click="CompactToggle_Click">
+                        <TextBlock Text="&#xE740;" FontFamily="{DynamicResource IconFont}" FontSize="10" />
+                    </Button>
+                    <Button x:Name="CompactUnpinBtn" Style="{StaticResource FlyoutIconButton}" Width="22" Height="22" Click="FloatToggle_Click">
+                        <TextBlock Text="&#xE77A;" FontFamily="{DynamicResource IconFont}" FontSize="10" />
+                    </Button>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </Window>

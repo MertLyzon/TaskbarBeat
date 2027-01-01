@@ -549,6 +549,15 @@ public partial class WidgetWindow : Window
         {
             _lastThumbnailKey = thumbKey;
             ArtImage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(160)));
+            if (settings.EnableTrackChangeAnimation && activeLayout != WidgetLayoutStyle.ArtOnly && _shouldBeVisible)
+            {
+                TextColumnGrid.BeginAnimation(
+                    OpacityProperty,
+                    new DoubleAnimation(0.35, 1.0, TimeSpan.FromMilliseconds(160))
+                    {
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    });
+            }
         }
 
         string playGlyph = info.IsPlaying ? "\uE769" : "\uE768";

@@ -379,7 +379,7 @@
     <Style x:Key="FluentMenuItem" TargetType="MenuItem">
         <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="Padding" Value="8,6,12,6" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
@@ -392,19 +392,30 @@
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                                <TextBlock x:Name="CheckMark"
+                                           Grid.Column="0"
+                                           Text="&#xE73E;"
+                                           FontFamily="{DynamicResource IconFont}"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource FluentAccent}"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,0,4,0"
+                                           Visibility="Collapsed" />
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
                                 <TextBlock x:Name="GestureText"
-                                           Grid.Column="1"
+                                           Grid.Column="2"
                                            Text="{TemplateBinding InputGestureText}"
                                            Foreground="{DynamicResource FluentTextSecondary}"
                                            FontSize="11"
                                            Margin="16,0,0,0"
                                            VerticalAlignment="Center" />
                                 <TextBlock x:Name="SubmenuArrow"
-                                           Grid.Column="1"
+                                           Grid.Column="2"
                                            Text="&#xE76C;"
                                            FontFamily="{DynamicResource IconFont}"
                                            FontSize="9"
@@ -436,6 +447,9 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="Role" Value="SubmenuHeader">
                             <Setter TargetName="GestureText" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
@@ -445,6 +459,148 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Windows 11 Search Box (TextBox) -->
+    <Style x:Key="FluentSearchBox" TargetType="TextBox">
+        <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource FluentAccent}" />
+        <Setter Property="Background" Value="{DynamicResource FluentControlBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FluentBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="28,0,8,0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TextBox">
+                    <Grid>
+                        <Border x:Name="BoxBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" />
+                        <Border x:Name="FocusBar"
+                                Height="2"
+                                VerticalAlignment="Bottom"
+                                Margin="6,0,6,0"
+                                CornerRadius="1"
+                                Background="{DynamicResource FluentAccent}"
+                                Visibility="Collapsed" />
+                        <TextBlock Text="&#xE721;"
+                                   FontFamily="{DynamicResource IconFont}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource FluentTextSecondary}"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Center"
+                                   Margin="9,0,0,0"
+                                   IsHitTestVisible="False" />
+                        <TextBlock x:Name="Placeholder"
+                                   Text="{TemplateBinding Tag}"
+                                   Foreground="{DynamicResource FluentTextSecondary}"
+                                   FontSize="12"
+                                   Opacity="0.72"
+                                   VerticalAlignment="Center"
+                                   Margin="28,0,8,0"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed" />
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      VerticalAlignment="Center"
+                                      Margin="{TemplateBinding Padding}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Text" Value="">
+                            <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="BoxBd" Property="Background" Value="{DynamicResource FluentControlHover}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="FocusBar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="BoxBd" Property="BorderBrush" Value="{DynamicResource FluentElevationBorder}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Windows 11 Personalization Visual Option Card (RadioButton) -->
+    <Style x:Key="FluentOptionCard" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource FluentTextPrimary}" />
+        <Setter Property="Background" Value="{DynamicResource FluentControlBg}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FluentBorder}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="CardBd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1.5"
+                            CornerRadius="8"
+                            Padding="10,8">
+                        <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="CardBd" Property="Background" Value="{DynamicResource FluentControlHover}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="CardBd" Property="BorderBrush" Value="{DynamicResource FluentAccent}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Windows 11 Circular Color Swatch (RadioButton) -->
+    <Style x:Key="FluentAccentDot" TargetType="RadioButton">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Margin" Value="0,0,7,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
+                        <Ellipse x:Name="OuterRing"
+                                 Stroke="Transparent"
+                                 StrokeThickness="2" />
+                        <Ellipse Margin="2.5"
+                                 Fill="{TemplateBinding Background}"
+                                 Stroke="#30FFFFFF"
+                                 StrokeThickness="0.8" />
+                        <TextBlock x:Name="SwatchCheck"
+                                   Text="&#xE73E;"
+                                   FontFamily="{DynamicResource IconFont}"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Opacity" Value="0.90" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="OuterRing" Property="Stroke" Value="{DynamicResource FluentTextPrimary}" />
+                            <Setter TargetName="SwatchCheck" Property="Visibility" Value="Visible" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

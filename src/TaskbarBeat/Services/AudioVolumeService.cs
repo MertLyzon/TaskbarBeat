@@ -1,7 +1,14 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 
 namespace TaskbarBeat.Services;
+
+public sealed record AudioOutputDeviceInfo(
+    string Id,
+    string FriendlyName,
+    string ShortName,
+    bool IsDefault);
 
 public sealed class AudioVolumeService : IDisposable
 {
@@ -293,6 +300,151 @@ public sealed class AudioVolumeService : IDisposable
         if (_disposed) return;
         int pct = Math.Clamp((int)Math.Round(data.MasterVolume * 100f), 0, 100);
         MasterVolumeChanged?.Invoke(this, (pct, data.Muted));
+    }
+
+    public static string ShortenDeviceName(string? friendlyName)
+    {
+        string raw = (friendlyName ?? string.Empty).Trim();
+        if (raw.Length == 0) return "Audio Output";
+
+        int parenStart = raw.IndexOf('(');
+        int parenEnd = raw.LastIndexOf(')');
+        if (parenStart > 0 && parenEnd > parenStart + 1)
+        {
+            string outer = raw[..parenStart].Trim();
+            string inner = raw[(parenStart + 1)..parenEnd].Trim();
+
+            bool genericOuter = outer.Equals("Speakers", StringComparison.OrdinalIgnoreCase)
+                                || outer.Equals("Hoparlör", StringComparison.OrdinalIgnoreCase)
+                                || outer.Equals("Headphones", StringComparison.OrdinalIgnoreCase)
+                                || outer.Equals("Kulaklık", StringComparison.OrdinalIgnoreCase)
+                                || outer.Equals("Headset", StringComparison.OrdinalIgnoreCase)
+                                || outer.Equals("Output", StringComparison.OrdinalIgnoreCase);
+
+            if (genericOuter && inner.Length > 0)
+            {
+                string cleanInner = inner.Replace("High Definition Audio", "HD Audio", StringComparison.OrdinalIgnoreCase)
+                                         .Replace("Technology", string.Empty, StringComparison.OrdinalIgnoreCase)
+                                         .Trim();
+                if (cleanInner.Length > 24) cleanInner = cleanInner[..23].TrimEnd() + "…";
+                return $"{outer} ({cleanInner})";
+            }
+
+            if (outer.Length > 28) outer = outer[..27].TrimEnd() + "…";
+            return outer;
+        }
+
+        return raw.Length > 30 ? raw[..29].TrimEnd() + "…" : raw;
+    }
+
+    public IReadOnlyList<AudioOutputDeviceInfo> GetActiveOutputDevices()
+    {
+        lock (_sync)
+        {
+            if (_disposed || _enumerator is null) return [];
+
+            try
+            {
+                string defaultId = string.Empty;
+                try
+                {
+                    using var def = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    defaultId = def.ID;
+                }
+                catch
+                {
+                }
+
+                var list = new List<AudioOutputDeviceInfo>();
+                var collection = _enumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+                foreach (var dev in collection)
+                {
+                    using (dev)
+                    {
+                        string name = dev.FriendlyName ?? dev.ID;
+                        bool isDef = !string.IsNullOrEmpty(defaultId)
+                                     && string.Equals(dev.ID, defaultId, StringComparison.OrdinalIgnoreCase);
+                        list.Add(new AudioOutputDeviceInfo(dev.ID, name, ShortenDeviceName(name), isDef));
+                    }
+                }
+
+                return list
+                    .OrderByDescending(d => d.IsDefault)
+                    .ThenBy(d => d.ShortName, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            catch (Exception ex)
+            {
+                LoggerService.Warn($"GetActiveOutputDevices failed: {ex.Message}");
+                return [];
+            }
+        }
+    }
+
+    public bool SetDefaultOutputDevice(string? deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId)) return false;
+
+        lock (_sync)
+        {
+            if (_disposed) return false;
+
+            object? comObj = null;
+            try
+            {
+                comObj = new PolicyConfigClient();
+                if (comObj is not IPolicyConfig policy) return false;
+
+                int hr0 = policy.SetDefaultEndpoint(deviceId, 0); // eConsole
+                int hr1 = policy.SetDefaultEndpoint(deviceId, 1); // eMultimedia
+                int hr2 = policy.SetDefaultEndpoint(deviceId, 2); // eCommunications
+
+                if (_notificationsEnabled)
+                {
+                    DetachVolumeNotification();
+                    AttachVolumeNotification();
+                }
+
+                return hr0 == 0 && hr1 == 0 && hr2 == 0;
+            }
+            catch (Exception ex)
+            {
+                LoggerService.Warn($"SetDefaultOutputDevice failed: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                if (comObj is not null && Marshal.IsComObject(comObj))
+                {
+                    try { Marshal.FinalReleaseComObject(comObj); } catch { }
+                }
+            }
+        }
+    }
+
+    [ComImport]
+    [Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    private sealed class PolicyConfigClient
+    {
+    }
+
+    [ComImport]
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat(string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat(string pszDeviceName, bool bDefault, IntPtr ppFormat);
+        [PreserveSig] int ResetDeviceFormat(string pszDeviceName);
+        [PreserveSig] int SetDeviceFormat(string pszDeviceName, IntPtr pEndpointFormat, IntPtr mixFormat);
+        [PreserveSig] int GetProcessingPeriod(string pszDeviceName, bool bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod(string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode(string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode(string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue(string pszDeviceName, bool bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue(string pszDeviceName, bool bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int eRole);
+        [PreserveSig] int SetEndpointVisibility(string pszDeviceName, bool bVisible);
     }
 
     public void Dispose()

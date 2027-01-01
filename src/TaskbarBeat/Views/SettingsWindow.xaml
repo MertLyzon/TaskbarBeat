@@ -38,9 +38,17 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="TaskbarBeat" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource FluentTextPrimary}" />
-                        <TextBlock Text="v2.6.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
+                        <TextBlock Text="v3.0.0 • MIT Free" FontSize="10.5" Foreground="{DynamicResource FluentTextSecondary}" />
                     </StackPanel>
                 </StackPanel>
+
+                <!-- Real-Time Settings Search Box -->
+                <TextBox x:Name="SettingsSearchBox"
+                         DockPanel.Dock="Top"
+                         Style="{StaticResource FluentSearchBox}"
+                         Tag="Ayar ara..."
+                         Margin="0,0,0,12"
+                         TextChanged="SettingsSearchBox_TextChanged" />
 
                 <!-- Navigation Rail -->
                 <StackPanel DockPanel.Dock="Top">
@@ -108,10 +116,39 @@
                         <TranslateTransform x:Name="PageSlideTransform" Y="0" />
                     </StackPanel.RenderTransform>
 
+                    <!-- SEARCH RESULTS PAGE -->
+                    <StackPanel x:Name="PageSearchResults" Visibility="Collapsed">
+                        <TextBlock x:Name="TitleSearchResults" Text="Arama Sonuçları" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
+                        <TextBlock x:Name="SubSearchResults" Text="" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,0,0,14" />
+                        <StackPanel x:Name="SearchResultsPanel" />
+                        <TextBlock x:Name="NoSearchResultsText" Text="Eşleşen ayar bulunamadı." FontSize="12.5" Foreground="{DynamicResource FluentTextSecondary}" Visibility="Collapsed" Margin="0,8,0,0" />
+                    </StackPanel>
+
                     <!-- PAGE 1: GENERAL -->
                     <StackPanel x:Name="PageGeneral" Visibility="Visible">
                         <TextBlock x:Name="TitleGeneral" Text="Genel Ayarlar" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
-                        <TextBlock x:Name="SubGeneral" Text="Tema, dil ve sistem başlangıç tercihleri." FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,0,0,16" />
+                        <TextBlock x:Name="SubGeneral" Text="Tema, dil ve sistem başlangıç tercihleri." FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,0,0,14" />
+
+                        <!-- Win11 Status Hero Card -->
+                        <Border x:Name="HeroStatusCard" CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentElevationBorder}" BorderThickness="1" Padding="16,13" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="38" Height="38" CornerRadius="10" Background="{DynamicResource FluentAccent}" Margin="0,0,12,0">
+                                    <TextBlock Text="&#xE8D6;" FontFamily="{DynamicResource IconFont}" FontSize="17" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="HeroTitleText" Text="TaskbarBeat Aktif" FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="HeroSubtitleText" Text="2 ekran • Medya bekleniyor" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" />
+                                </StackPanel>
+                                <Border Grid.Column="2" CornerRadius="6" Padding="8,3" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" VerticalAlignment="Center">
+                                    <TextBlock Text="v3.0.0" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource FluentAccent}" />
+                                </Border>
+                            </Grid>
+                        </Border>
 
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,14" Margin="0,0,0,12">
                             <StackPanel>
@@ -133,7 +170,7 @@
                                     <ComboBox x:Name="AccentModeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
-                                <Grid Margin="0,0,0,12">
+                                <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="210" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblAccentPreset" Text="Özel vurgu rengi" VerticalAlignment="Center" FontSize="12.5" />
                                     <Border x:Name="AccentSwatchDot"
@@ -148,13 +185,15 @@
                                     <ComboBox x:Name="AccentPresetCombo" Grid.Column="2" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
+                                <StackPanel x:Name="AccentSwatchPanel" Orientation="Horizontal" Margin="0,0,0,12" />
+
                                 <CheckBox x:Name="ChkAutoStart" Style="{StaticResource FluentToggleSwitch}" Content="Windows açıldığında otomatik başlat" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                             </StackPanel>
                         </Border>
 
                         <Border x:Name="TipCard" CornerRadius="10" Padding="14,11" BorderThickness="1" BorderBrush="{DynamicResource FluentBorder}" Margin="0,0,0,12">
                             <TextBlock x:Name="TipText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}"
-                                       Text="TaskbarBeat v2.6 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, akıllı oturum geçişi, uyku zamanlayıcısı, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir." />
+                                       Text="TaskbarBeat v3.0 tamamen ücretsiz ve açık kaynaklıdır (MIT). Ekran bazlı profiller, ses çıkış değiştirici, çalma geçmişi, mini yüzer mod, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses ve genel kısayollar dahildir." />
                         </Border>
 
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,12" Margin="0,0,0,12">
@@ -165,7 +204,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v2.6.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v3.0.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
                                 </StackPanel>
                                 <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
                             </Grid>
@@ -222,10 +261,94 @@
                                     <ComboBox x:Name="AlignmentCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
 
+                                <!-- Visual Style Preview Cards (Win11 Personalization Style) -->
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="CardStyleSeamless" Grid.Column="0" GroupName="StyleCard" Style="{StaticResource FluentOptionCard}" Click="StyleCard_Click" Tag="0">
+                                        <StackPanel>
+                                            <Border Height="22" CornerRadius="4" Background="#14FFFFFF" BorderBrush="#22FFFFFF" BorderThickness="1" Padding="4,0" Margin="0,0,0,5">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" />
+                                                    <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource FluentTextSecondary}" Opacity="0.7" />
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock x:Name="CardStyleSeamlessText" Text="Şeffaf" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="CardStyleGlass" Grid.Column="2" GroupName="StyleCard" Style="{StaticResource FluentOptionCard}" Click="StyleCard_Click" Tag="1">
+                                        <StackPanel>
+                                            <Border Height="22" CornerRadius="5" Background="#8826262C" BorderBrush="#38FFFFFF" BorderThickness="1" Padding="4,0" Margin="0,0,0,5">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" />
+                                                    <Border Width="34" Height="4" CornerRadius="2" Background="#D8FFFFFF" />
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock x:Name="CardStyleGlassText" Text="Cam Kapsül" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="CardStyleSolid" Grid.Column="4" GroupName="StyleCard" Style="{StaticResource FluentOptionCard}" Click="StyleCard_Click" Tag="2">
+                                        <StackPanel>
+                                            <Border Height="22" CornerRadius="5" Background="#EE2B2B31" BorderBrush="#52FFFFFF" BorderThickness="1" Padding="4,0" Margin="0,0,0,5">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Border Width="12" Height="12" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" />
+                                                    <Border Width="34" Height="4" CornerRadius="2" Background="#FFFFFF" />
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock x:Name="CardStyleSolidText" Text="Belirgin Kart" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </Grid>
+
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblWidgetStyle" Text="Widget stili" VerticalAlignment="Center" FontSize="12.5" />
                                     <ComboBox x:Name="WidgetStyleCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
+                                </Grid>
+
+                                <!-- Visual Layout Preview Cards -->
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="CardLayoutStandard" Grid.Column="0" GroupName="LayoutCard" Style="{StaticResource FluentOptionCard}" Click="LayoutCard_Click" Tag="0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Height="20" Margin="0,0,0,4">
+                                                <Border Width="14" Height="14" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <Border Width="30" Height="3.5" CornerRadius="1.5" Background="{DynamicResource FluentTextPrimary}" Margin="0,0,0,2.5" />
+                                                    <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource FluentTextSecondary}" Opacity="0.7" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <TextBlock x:Name="CardLayoutStandardText" Text="2 Satır" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="CardLayoutCompact" Grid.Column="2" GroupName="LayoutCard" Style="{StaticResource FluentOptionCard}" Click="LayoutCard_Click" Tag="1">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Height="20" Margin="0,0,0,4">
+                                                <Border Width="14" Height="14" CornerRadius="3" Background="{DynamicResource FluentAccent}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource FluentTextPrimary}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="CardLayoutCompactText" Text="Tek Satır" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="CardLayoutArtOnly" Grid.Column="4" GroupName="LayoutCard" Style="{StaticResource FluentOptionCard}" Click="LayoutCard_Click" Tag="2">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Height="20" Margin="0,0,0,4">
+                                                <Border Width="16" Height="16" CornerRadius="4" Background="{DynamicResource FluentAccent}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="CardLayoutArtOnlyText" Text="Sadece Simge" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                        </StackPanel>
+                                    </RadioButton>
                                 </Grid>
 
                                 <Grid Margin="0,0,0,10">
@@ -280,6 +403,7 @@
 
                                 <CheckBox x:Name="ChkProgressBar" Style="{StaticResource FluentToggleSwitch}" Content="Alt ilerleme çubuğunu göster" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                                 <CheckBox x:Name="ChkScrollText" Style="{StaticResource FluentToggleSwitch}" Content="Uzun şarkı başlıklarını kaydır" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <CheckBox x:Name="ChkTrackChangeAnim" Style="{StaticResource FluentToggleSwitch}" Content="Parça değişiminde yumuşak geçiş animasyonu" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                                 <CheckBox x:Name="ChkTaskbarLyrics" Style="{StaticResource FluentToggleSwitch}" Content="Görev çubuğunda canlı şarkı sözü göster" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                                 <CheckBox x:Name="ChkHideFullscreen" Style="{StaticResource FluentToggleSwitch}" Content="Aynı ekrandaki tam ekran oyun/videolarda gizle" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                             </StackPanel>
@@ -317,7 +441,9 @@
                                 <CheckBox x:Name="ChkVolumeSlider" Style="{StaticResource FluentToggleSwitch}" Content="Ses düzeyi kaydırıcısı ve sessize alma tuşunu göster" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                                 <CheckBox x:Name="ChkPreferAppVolume" Style="{StaticResource FluentToggleSwitch}" Content="Öncelikle oynatıcı uygulamasının sesini kontrol et" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
                                 <CheckBox x:Name="ChkSyncedLyrics" Style="{StaticResource FluentToggleSwitch}" Content="Canlı senkronize şarkı sözlerini (LRCLIB) etkinleştir" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
-                                <CheckBox x:Name="ChkGlobalHotkeys" Style="{StaticResource FluentToggleSwitch}" Content="Genel klavye kısayolları (Ctrl+Alt+Space / Oklar / M / F)" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <CheckBox x:Name="ChkPlaybackHistory" Style="{StaticResource FluentToggleSwitch}" Content="Son çalınan parça geçmişini kaydet" Margin="0,0,0,6" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <CheckBox x:Name="ChkGlobalHotkeys" Style="{StaticResource FluentToggleSwitch}" Content="Genel klavye kısayolları (Ctrl+Alt+Space / Oklar / M / F)" Margin="0,0,0,8" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <Button x:Name="ClearHistoryBtn" Style="{StaticResource FluentButton}" Content="Çalma Geçmişini Temizle" HorizontalAlignment="Left" Click="ClearHistoryBtn_Click" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

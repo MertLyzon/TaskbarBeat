@@ -24,6 +24,7 @@ public partial class FlyoutWindow : Window
     private readonly AudioVisualizerService _visualizerService;
     private readonly AudioVolumeService _volumeService;
     private readonly SleepTimerService _sleepTimerService;
+    private readonly PlaybackHistoryService? _historyService;
     private readonly Action _openSettings;
     private readonly Action _toggleFloatingMode;
 
@@ -54,12 +55,15 @@ public partial class FlyoutWindow : Window
     private Rect _lastWorkAreaDipRect;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isFloatingMode;
+    private bool _isCompactFloating;
     private bool _isHovered;
     private bool _showLyricsPanel;
+    private bool _showHistoryPanel;
     private bool _controlAppVolume;
     private bool _isDraggingSlider;
     private double _pendingSeekRatio;
     private bool _updatingVolumeProgrammatically;
+    private Storyboard? _flyoutEqStoryboard;
     internal int PaletteApplyCountForTest { get; private set; }
 
     private static SolidColorBrush CreateFrozenBrush(Color c)
@@ -76,7 +80,8 @@ public partial class FlyoutWindow : Window
         AudioVolumeService volumeService,
         SleepTimerService sleepTimerService,
         Action openSettings,
-        Action toggleFloatingMode)
+        Action toggleFloatingMode,
+        PlaybackHistoryService? historyService = null)
     {
         InitializeComponent();
 
@@ -85,9 +90,12 @@ public partial class FlyoutWindow : Window
         _visualizerService = visualizerService;
         _volumeService = volumeService;
         _sleepTimerService = sleepTimerService;
+        _historyService = historyService;
         _openSettings = openSettings;
         _toggleFloatingMode = toggleFloatingMode;
         _showLyricsPanel = _settingsService.Current.ShowLyricsPanel;
+        _isCompactFloating = _settingsService.Current.IsCompactFloating;
+        BuildFlyoutEqAnimation();
 
         _visualizerBars = new Rectangle[SpectrumAnalyzer.DefaultBandCount];
         for (int i = 0; i < _visualizerBars.Length; i++)
@@ -138,6 +146,10 @@ public partial class FlyoutWindow : Window
         };
 
         _sleepTimerService.RemainingChanged += OnSleepTimerChanged;
+        if (_historyService is not null)
+        {
+            _historyService.HistoryChanged += OnHistoryChanged;
+        }
 
         SourceInitialized += (_, _) =>
         {
@@ -185,6 +197,11 @@ public partial class FlyoutWindow : Window
         Closed += (_, _) =>
         {
             _sleepTimerService.RemainingChanged -= OnSleepTimerChanged;
+            if (_historyService is not null)
+            {
+                _historyService.HistoryChanged -= OnHistoryChanged;
+            }
+            _flyoutEqStoryboard?.Stop();
             _timelineTimer.Stop();
             _visualizerTimer.Stop();
             _autoDismissTimer.Stop();
@@ -202,8 +219,48 @@ public partial class FlyoutWindow : Window
     internal Border SourceSegmentElement => SourceSegmentBorder;
     internal Border CardBorderElement => CardBorder;
     internal Button LyricsToggleButtonElement => LyricsToggleBtn;
+    internal Border HistoryPanelElement => HistoryPanel;
+    internal bool IsCompactFloatingForTest => _isCompactFloating;
 
     internal void ToggleLyricsForTest() => LyricsToggle_Click(LyricsToggleBtn, new RoutedEventArgs());
+    internal void ToggleHistoryForTest() => HistoryToggle_Click(HistoryBtn, new RoutedEventArgs());
+    internal void ToggleCompactFloatingForTest() => CompactToggle_Click(CompactToggleBtn, new RoutedEventArgs());
+
+    internal static string ComputeSeekPreviewText(MediaSessionInfo info, double ratio)
+    {
+        if (!info.HasValidTimeline) return string.Empty;
+        TimeSpan target = TimelineCalculator.ComputeSeekTarget(info.StartTime, info.EndTime, Math.Clamp(ratio, 0.0, 1.0));
+        return TimelineCalculator.FormatDuration(target - info.StartTime);
+    }
+
+    private void OnHistoryChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_showHistoryPanel) RebuildHistoryPanel();
+        });
+    }
+
+    private void BuildFlyoutEqAnimation()
+    {
+        _flyoutEqStoryboard = new Storyboard { RepeatBehavior = RepeatBehavior.Forever };
+        AddEqAnim(FlyoutEqBar1, 3, 9, 430, 0);
+        AddEqAnim(FlyoutEqBar2, 9, 3, 510, 110);
+        AddEqAnim(FlyoutEqBar3, 4, 8, 460, 210);
+    }
+
+    private void AddEqAnim(FrameworkElement bar, double from, double to, int ms, int beginMs)
+    {
+        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms))
+        {
+            AutoReverse = true,
+            BeginTime = TimeSpan.FromMilliseconds(beginMs),
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        Storyboard.SetTarget(anim, bar);
+        Storyboard.SetTargetProperty(anim, new PropertyPath(HeightProperty));
+        _flyoutEqStoryboard!.Children.Add(anim);
+    }
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -395,6 +452,7 @@ public partial class FlyoutWindow : Window
         _timelineTimer.Stop();
         _visualizerTimer.Stop();
         _autoDismissTimer.Stop();
+        SeekPreviewBadge.Visibility = Visibility.Collapsed;
         CardBorder.BeginAnimation(OpacityProperty, null);
         CardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         CardBorder.Opacity = 1.0;
@@ -458,8 +516,11 @@ public partial class FlyoutWindow : Window
             ApplyIconBtnTheme(SwitchNextBtn, palette);
             ApplyIconBtnTheme(SleepTimerBtn, palette);
             ApplyIconBtnTheme(CopyTrackBtn, palette);
+            ApplyIconBtnTheme(HistoryBtn, palette);
+            if (_showHistoryPanel) HistoryBtn.Foreground = palette.AccentBrush;
             ApplyIconBtnTheme(LyricsToggleBtn, palette);
             if (_showLyricsPanel) LyricsToggleBtn.Foreground = palette.AccentBrush;
+            ApplyIconBtnTheme(CompactToggleBtn, palette);
             ApplyIconBtnTheme(FloatToggleBtn, palette);
             ApplyIconBtnTheme(SettingsBtn, palette);
             ApplyIconBtnTheme(SkipBackBtn, palette);
@@ -467,6 +528,26 @@ public partial class FlyoutWindow : Window
             ApplyIconBtnTheme(PrevBtn, palette);
             ApplyIconBtnTheme(NextBtn, palette);
             ApplyIconBtnTheme(MuteBtn, palette);
+            ApplyIconBtnTheme(AudioOutputBtn, palette);
+            ApplyIconBtnTheme(HistoryClearBtn, palette);
+            ApplyIconBtnTheme(CompactPrevBtn, palette);
+            ApplyIconBtnTheme(CompactNextBtn, palette);
+            ApplyIconBtnTheme(CompactExpandBtn, palette);
+            ApplyIconBtnTheme(CompactUnpinBtn, palette);
+            CompactPlayPauseBtn.Background = palette.AccentBrush;
+            CompactCoverBorder.Background = palette.ArtFallbackBrush;
+            CompactCoverFallback.Foreground = palette.SecondaryTextBrush;
+            CompactTitleText.Foreground = palette.PrimaryTextBrush;
+            CompactArtistText.Foreground = palette.SecondaryTextBrush;
+            FlyoutEqBar1.Fill = palette.AccentBrush;
+            FlyoutEqBar2.Fill = palette.AccentBrush;
+            FlyoutEqBar3.Fill = palette.AccentBrush;
+            SeekPreviewBadge.Background = palette.FlyoutBackgroundBrush;
+            SeekPreviewText.Foreground = palette.PrimaryTextBrush;
+            HistoryPanel.Background = palette.BadgeBackgroundBrush;
+            HistoryHeaderText.Foreground = palette.PrimaryTextBrush;
+            HistoryEmptyText.Foreground = palette.SecondaryTextBrush;
+            if (_showHistoryPanel) RebuildHistoryPanel();
             UpdateSleepTimerUi();
             RebuildSourcePills();
             LyricsPanel.Background = palette.BadgeBackgroundBrush;
@@ -534,7 +615,18 @@ public partial class FlyoutWindow : Window
     private void UpdateFloatingChrome()
     {
         bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
-        DragHandle.Visibility = _isFloatingMode ? Visibility.Visible : Visibility.Collapsed;
+        _isCompactFloating = _settingsService.Current.IsCompactFloating;
+        bool showCompact = _isFloatingMode && _isCompactFloating;
+
+        FullContentPanel.Visibility = showCompact ? Visibility.Collapsed : Visibility.Visible;
+        CompactFloatPanel.Visibility = showCompact ? Visibility.Visible : Visibility.Collapsed;
+        Width = showCompact ? 304 : 348;
+
+        CompactToggleBtn.Visibility = _isFloatingMode ? Visibility.Visible : Visibility.Collapsed;
+        CompactToggleBtn.ToolTip = tr ? "Mini yüzer görünüme küçült" : "Collapse to compact mini-player";
+        CompactExpandBtn.ToolTip = tr ? "Tam görünüme genişlet" : "Expand to full player";
+        CompactUnpinBtn.ToolTip = tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar";
+        DragHandle.Visibility = _isFloatingMode && !showCompact ? Visibility.Visible : Visibility.Collapsed;
         FloatToggleGlyph.Text = _isFloatingMode ? "\uE77A" : "\uE718";
         FloatToggleBtn.ToolTip = _isFloatingMode
             ? (tr ? "Görev çubuğuna geri sabitle" : "Dock back to taskbar")
@@ -544,6 +636,22 @@ public partial class FlyoutWindow : Window
         {
             BeginAnimation(OpacityProperty, null);
             Opacity = _settingsService.Current.FloatingOpacity;
+        }
+    }
+
+    private void CompactToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _isCompactFloating = !_isCompactFloating;
+        _settingsService.Update(s => s.IsCompactFloating = _isCompactFloating);
+        UpdateFloatingChrome();
+    }
+
+    private void DragHandle_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_isFloatingMode && e.ClickCount == 2)
+        {
+            e.Handled = true;
+            CompactToggle_Click(sender, e);
         }
     }
 
@@ -599,6 +707,12 @@ public partial class FlyoutWindow : Window
 
         SettingsBtn.ToolTip = tr ? "Ayarlar" : "Settings";
         CopyTrackBtn.ToolTip = tr ? "Şarkı bilgisini kopyala" : "Copy track info";
+        HistoryBtn.ToolTip = tr ? "Son çalınanlar" : "Recent history";
+        HistoryBtn.Visibility = _historyService is not null && settings.EnablePlaybackHistory ? Visibility.Visible : Visibility.Collapsed;
+        HistoryHeaderText.Text = tr ? "Son Çalınanlar" : "Recent History";
+        HistoryClearBtn.Content = tr ? "Temizle" : "Clear";
+        HistoryEmptyText.Text = tr ? "Henüz kayıtlı parça yok" : "No tracks recorded yet";
+        AudioOutputBtn.ToolTip = tr ? "Ses çıkış cihazını değiştir" : "Switch audio output device";
         SleepTimerBtn.ToolTip = _sleepTimerService.IsActive
             ? (tr ? $"Uyku zamanlayıcı: {_sleepTimerService.FormattedRemaining}" : $"Sleep timer: {_sleepTimerService.FormattedRemaining}")
             : (tr ? "Uyku zamanlayıcı" : "Sleep timer");
@@ -640,13 +754,23 @@ public partial class FlyoutWindow : Window
             FlyoutAlbumText.Visibility = Visibility.Collapsed;
             CoverImage.Source = null;
             CoverFallbackIcon.Visibility = Visibility.Visible;
+            CompactCoverImage.Source = null;
+            CompactCoverFallback.Visibility = Visibility.Visible;
+            CompactTitleText.Text = tr ? "Çalan medya yok" : "No media playing";
+            CompactArtistText.Text = string.Empty;
+            FlyoutEqBadge.Visibility = Visibility.Collapsed;
+            _flyoutEqStoryboard?.Stop(this);
             TimelinePanel.Visibility = Visibility.Collapsed;
             PrevBtn.IsEnabled = false;
             PlayPauseBtn.IsEnabled = false;
             NextBtn.IsEnabled = false;
+            CompactPrevBtn.IsEnabled = false;
+            CompactPlayPauseBtn.IsEnabled = false;
+            CompactNextBtn.IsEnabled = false;
             ShuffleBtn.IsEnabled = false;
             RepeatBtn.IsEnabled = false;
             PlayPauseGlyph.Text = "\uE768";
+            CompactPlayPauseGlyph.Text = "\uE768";
             SyncVisualizerTimer();
             return;
         }
@@ -690,22 +814,46 @@ public partial class FlyoutWindow : Window
         bool coverChanged = !string.Equals(coverKey, _lastCoverKey, StringComparison.Ordinal);
         CoverImage.Source = _currentMedia.Thumbnail;
         CoverFallbackIcon.Visibility = _currentMedia.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+        CompactCoverImage.Source = _currentMedia.Thumbnail;
+        CompactCoverFallback.Visibility = _currentMedia.Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+        CompactTitleText.Text = FlyoutTitleText.Text;
+        CompactArtistText.Text = _currentMedia.Artist;
         if (coverChanged && _currentMedia.Thumbnail is not null)
         {
             _lastCoverKey = coverKey;
-            CoverImage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.28, 1.0, TimeSpan.FromMilliseconds(180)));
+            var fade = new DoubleAnimation(0.28, 1.0, TimeSpan.FromMilliseconds(180));
+            CoverImage.BeginAnimation(OpacityProperty, fade);
+            if (_settingsService.Current.EnableTrackChangeAnimation)
+            {
+                FlyoutTitleText.BeginAnimation(OpacityProperty, new DoubleAnimation(0.38, 1.0, TimeSpan.FromMilliseconds(160)));
+            }
         }
 
         PlayPauseGlyph.Text = _currentMedia.IsPlaying ? "\uE769" : "\uE768";
         PlayPauseGlyph.Margin = _currentMedia.IsPlaying ? new Thickness(0) : new Thickness(2, 0, 0, 0);
+        CompactPlayPauseGlyph.Text = PlayPauseGlyph.Text;
 
         PrevBtn.IsEnabled = _currentMedia.CanSkipPrevious;
         PlayPauseBtn.IsEnabled = _currentMedia.CanPlayPause;
         NextBtn.IsEnabled = _currentMedia.CanSkipNext;
+        CompactPrevBtn.IsEnabled = _currentMedia.CanSkipPrevious;
+        CompactPlayPauseBtn.IsEnabled = _currentMedia.CanPlayPause;
+        CompactNextBtn.IsEnabled = _currentMedia.CanSkipNext;
         ShuffleBtn.IsEnabled = _currentMedia.CanShuffle;
         RepeatBtn.IsEnabled = _currentMedia.CanRepeat;
+        if (_currentMedia.IsPlaying)
+        {
+            FlyoutEqBadge.Visibility = Visibility.Visible;
+            _flyoutEqStoryboard?.Begin(this, isControllable: true);
+        }
+        else
+        {
+            FlyoutEqBadge.Visibility = Visibility.Collapsed;
+            _flyoutEqStoryboard?.Stop(this);
+        }
         UpdateShuffleRepeatTheme();
 
+        if (_showHistoryPanel) RebuildHistoryPanel();
         UpdateTimeline();
         SyncVisualizerTimer();
     }
@@ -955,9 +1103,176 @@ public partial class FlyoutWindow : Window
         }
     }
 
+    private void HistoryToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _showHistoryPanel = !_showHistoryPanel;
+        if (_showHistoryPanel)
+        {
+            _showLyricsPanel = false;
+            LyricsPanel.Visibility = Visibility.Collapsed;
+            if (_palette is not null) LyricsToggleBtn.Foreground = _palette.PrimaryTextBrush;
+            RebuildHistoryPanel();
+        }
+        if (_palette is not null)
+        {
+            HistoryBtn.Foreground = _showHistoryPanel ? _palette.AccentBrush : _palette.PrimaryTextBrush;
+        }
+        HistoryPanel.Visibility = _showHistoryPanel ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void HistoryClearBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _historyService?.Clear();
+        RebuildHistoryPanel();
+    }
+
+    private void RebuildHistoryPanel()
+    {
+        HistoryItemsPanel.Children.Clear();
+        var entries = _historyService?.Entries ?? [];
+        if (entries.Count == 0)
+        {
+            HistoryEmptyText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        HistoryEmptyText.Visibility = Visibility.Collapsed;
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var itemStyle = TryFindResource("FlyoutIconButton") as Style;
+
+        foreach (var entry in entries.Take(12))
+        {
+            var copyTarget = entry;
+            var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
+            stack.Children.Add(new TextBlock
+            {
+                Text = entry.Title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = _palette?.PrimaryTextBrush ?? Brushes.White,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            string sub = string.IsNullOrWhiteSpace(entry.Artist) ? entry.SourceApp : $"{entry.Artist} • {entry.SourceApp}";
+            stack.Children.Add(new TextBlock
+            {
+                Text = sub,
+                FontSize = 10,
+                Opacity = 0.72,
+                Foreground = _palette?.SecondaryTextBrush ?? Brushes.LightGray,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            var rowBtn = new Button
+            {
+                Content = stack,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(6, 4, 6, 4),
+                Margin = new Thickness(0, 0, 0, 2),
+                Tag = _palette?.ControlHoverBrush,
+                Style = itemStyle,
+                ToolTip = tr ? "Kopyalamak için tıklayın" : "Click to copy track info"
+            };
+            rowBtn.Click += (_, _) =>
+            {
+                try
+                {
+                    Clipboard.SetText(PlaybackHistoryService.FormatTrackCopyText(copyTarget));
+                    CopyTrackGlyph.Text = "\uE73E";
+                    if (_palette is not null) CopyTrackBtn.Foreground = _palette.AccentBrush;
+                    _copyFeedbackTimer.Stop();
+                    _copyFeedbackTimer.Start();
+                }
+                catch { }
+            };
+            HistoryItemsPanel.Children.Add(rowBtn);
+        }
+    }
+
+    private void AudioOutputBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (AudioOutputBtn.ContextMenu is null) return;
+
+        var menu = AudioOutputBtn.ContextMenu;
+        menu.Items.Clear();
+
+        var devices = _volumeService.GetActiveOutputDevices();
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var menuItemStyle = TryFindResource("FluentMenuItem") as Style;
+
+        if (devices.Count == 0)
+        {
+            menu.Items.Add(new MenuItem
+            {
+                Header = tr ? "Ses cihazı bulunamadı" : "No output devices found",
+                IsEnabled = false,
+                Style = menuItemStyle
+            });
+        }
+        else
+        {
+            foreach (var dev in devices)
+            {
+                string deviceId = dev.Id;
+                var item = new MenuItem
+                {
+                    Header = dev.ShortName,
+                    ToolTip = dev.FriendlyName,
+                    IsCheckable = true,
+                    IsChecked = dev.IsDefault,
+                    Style = menuItemStyle
+                };
+                item.Click += (_, _) =>
+                {
+                    _volumeService.SetDefaultOutputDevice(deviceId);
+                    RefreshVolumeFromSystem();
+                };
+                menu.Items.Add(item);
+            }
+        }
+
+        menu.PlacementTarget = AudioOutputBtn;
+        menu.Placement = PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
+    private void SeekSlider_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_currentMedia.CanSeek || !_currentMedia.HasValidTimeline || SeekSlider.ActualWidth <= 0)
+        {
+            SeekPreviewBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        double ratio = ComputeRatioFromMouse(e);
+        string text = ComputeSeekPreviewText(_currentMedia, ratio);
+        if (string.IsNullOrEmpty(text)) return;
+
+        SeekPreviewText.Text = text;
+        double sliderOffset = SeekSlider.TranslatePoint(new Point(0, 0), TimelinePanel).X;
+        double badgeW = SeekPreviewBadge.ActualWidth > 0 ? SeekPreviewBadge.ActualWidth : 40;
+        double x = sliderOffset + ratio * SeekSlider.ActualWidth - (badgeW / 2.0);
+        double maxX = Math.Max(0, TimelinePanel.ActualWidth - badgeW);
+        Canvas.SetLeft(SeekPreviewBadge, Math.Clamp(x, 0, maxX));
+        SeekPreviewBadge.Visibility = Visibility.Visible;
+    }
+
+    private void SeekSlider_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingSlider)
+        {
+            SeekPreviewBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void LyricsToggle_Click(object sender, RoutedEventArgs e)
     {
         _showLyricsPanel = !_showLyricsPanel;
+        if (_showLyricsPanel)
+        {
+            _showHistoryPanel = false;
+            HistoryPanel.Visibility = Visibility.Collapsed;
+            if (_palette is not null) HistoryBtn.Foreground = _palette.PrimaryTextBrush;
+        }
         if (_palette is not null)
         {
             LyricsToggleBtn.Foreground = _showLyricsPanel ? _palette.AccentBrush : _palette.PrimaryTextBrush;

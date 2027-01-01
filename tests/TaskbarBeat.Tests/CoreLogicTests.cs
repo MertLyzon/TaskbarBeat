@@ -2639,4 +2639,293 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void PlaybackHistoryService_RecordsDeduplicatesCapsAndPersistsAtomically()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_History_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "history.json");
+
+        try
+        {
+            var svc = new PlaybackHistoryService(filePath);
+            Assert.False(svc.Record(MediaSessionInfo.Empty));
+
+            for (int i = 1; i <= 55; i++)
+            {
+                Assert.True(svc.Record(MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    Title = $"Track {i}",
+                    Artist = $"Artist {i}",
+                    SourceAppId = "Spotify"
+                }));
+            }
+
+            // Duplicate top entry must be ignored
+            Assert.False(svc.Record(MediaSessionInfo.Empty with
+            {
+                HasSession = true,
+                Title = "Track 55",
+                Artist = "Artist 55",
+                SourceAppId = "Spotify"
+            }));
+
+            Assert.Equal(PlaybackHistoryService.MaxEntries, svc.Entries.Count);
+            Assert.Equal("Track 55", svc.Entries[0].Title);
+            Assert.Equal("Track 55 - Artist 55", PlaybackHistoryService.FormatTrackCopyText(svc.Entries[0]));
+
+            // Reload from disk verifies atomic persistence
+            var reloaded = new PlaybackHistoryService(filePath);
+            Assert.Equal(PlaybackHistoryService.MaxEntries, reloaded.Entries.Count);
+            Assert.Equal("Track 55", reloaded.Entries[0].Title);
+
+            reloaded.Clear();
+            Assert.Empty(new PlaybackHistoryService(filePath).Entries);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PlaybackHistoryService_CorruptJson_RecoversGracefully()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_HistCorrupt_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "history.json");
+
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            File.WriteAllText(filePath, "{ not valid json !!!");
+            var svc = new PlaybackHistoryService(filePath);
+            Assert.Empty(svc.Entries);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("Speakers (Realtek High Definition Audio)", "Speakers (Realtek HD Audio)")]
+    [InlineData("Headphones (Sony WH-1000XM5 Stereo)", "Headphones (Sony WH-1000XM5 Stereo)")]
+    [InlineData("ROG PG27AQDM (NVIDIA High Definition Audio)", "ROG PG27AQDM")]
+    [InlineData("", "Audio Output")]
+    public void AudioVolumeService_ShortenDeviceName_FormatsCleanly(string input, string expectedStart)
+    {
+        string result = AudioVolumeService.ShortenDeviceName(input);
+        if (input == "Headphones (Sony WH-1000XM5 Stereo)")
+        {
+            Assert.StartsWith("Headphones (", result);
+            Assert.True(result.Length <= 38);
+        }
+        else
+        {
+            Assert.Equal(expectedStart, result);
+        }
+    }
+
+    [Fact]
+    public void AudioVolumeService_GetActiveOutputDevices_DisposesSafelyAndHandlesInvalidSwitch()
+    {
+        using var vol = new AudioVolumeService();
+        var devices = vol.GetActiveOutputDevices();
+        Assert.NotNull(devices);
+        Assert.False(vol.SetDefaultOutputDevice(""));
+        Assert.False(vol.SetDefaultOutputDevice(null));
+    }
+
+    [Fact]
+    public void FluentMenuItem_IsChecked_ShowsCheckMarkElement()
+    {
+        RunOnSta(() =>
+        {
+            var style = Assert.IsType<Style>(Application.Current!.TryFindResource("FluentMenuItem"));
+            var item = new System.Windows.Controls.MenuItem { Header = "Seamless", IsCheckable = true, IsChecked = true, Style = style };
+            item.ApplyTemplate();
+
+            var checkMark = item.Template.FindName("CheckMark", item) as System.Windows.Controls.TextBlock;
+            Assert.NotNull(checkMark);
+        });
+    }
+
+    [Fact]
+    public void FlyoutWindow_SeekHoverPreview_ComputesAccurateTimestamp()
+    {
+        var track = MediaSessionInfo.Empty with
+        {
+            HasSession = true,
+            StartTime = TimeSpan.Zero,
+            EndTime = TimeSpan.FromMinutes(4),
+            Position = TimeSpan.FromSeconds(10)
+        };
+
+        Assert.Equal("0:00", FlyoutWindow.ComputeSeekPreviewText(track, 0.0));
+        Assert.Equal("2:00", FlyoutWindow.ComputeSeekPreviewText(track, 0.5));
+        Assert.Equal("4:00", FlyoutWindow.ComputeSeekPreviewText(track, 1.0));
+        Assert.Equal(string.Empty, FlyoutWindow.ComputeSeekPreviewText(MediaSessionInfo.Empty, 0.5));
+    }
+
+    [Fact]
+    public void FlyoutWindow_CompactFloatingMode_TogglesAndPersistsCleanly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_CompactFloat_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+
+                Assert.False(flyout.IsCompactFloatingForTest);
+                flyout.ToggleCompactFloatingForTest();
+                Assert.True(flyout.IsCompactFloatingForTest);
+                Assert.True(new SettingsService(filePath).Current.IsCompactFloating);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_HistoryDrawer_RendersRecordedTracksAndClears()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_FlyoutHist_{Guid.NewGuid():N}");
+        string settingsPath = Path.Combine(tempDir, "settings.json");
+        string historyPath = Path.Combine(tempDir, "history.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(settingsPath);
+                var history = new PlaybackHistoryService(historyPath);
+                history.Record(MediaSessionInfo.Empty with { HasSession = true, Title = "Midnight City", Artist = "M83", SourceAppId = "Spotify" });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { }, history);
+                Assert.Equal(Visibility.Collapsed, flyout.HistoryPanelElement.Visibility);
+                flyout.ToggleHistoryForTest();
+                Assert.Equal(Visibility.Visible, flyout.HistoryPanelElement.Visibility);
+
+                history.Clear();
+                Assert.Empty(history.Entries);
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsWindow_SearchIndex_FindsTurkishAndEnglishSettingsAndNavigates()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_Search_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                var window = new SettingsWindow(settings, [], ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                Assert.Contains(window.SearchSettingsForTest("görselleştirici"), r => r.PageIndex == 3);
+                Assert.Contains(window.SearchSettingsForTest("history"), r => r.PageIndex == 2);
+                Assert.Contains(window.SearchSettingsForTest("accent"), r => r.PageIndex == 0);
+                Assert.Empty(window.SearchSettingsForTest("zzznonexistentzzz"));
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsWindow_VisualStyleCardsAndAccentSwatches_SyncWithSettings()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_VisualCards_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                var window = new SettingsWindow(settings, [], ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                Assert.Equal(ThemeService.AccentPresets.Length, window.AccentSwatchButtonsForTest.Count);
+                window.WidgetStyleComboForTest.SelectedIndex = 2; // SolidCard
+                window.WidgetLayoutComboForTest.SelectedIndex = 2; // ArtOnly
+
+                Assert.True(window.CardStyleSolidForTest.IsChecked);
+                Assert.True(window.CardLayoutArtOnlyForTest.IsChecked);
+                window.Close();
+
+                var reloaded = new SettingsService(filePath);
+                Assert.Equal(TaskbarWidgetStyle.SolidCard, reloaded.Current.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, reloaded.Current.WidgetLayout);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

@@ -12,8 +12,27 @@ using TaskbarBeat.Services;
 
 namespace TaskbarBeat.Views;
 
+public sealed record SettingsSearchItem(int PageIndex, string TitleTr, string TitleEn, string Keywords);
+
 public partial class SettingsWindow : Window
 {
+    private static readonly SettingsSearchItem[] SearchIndex =
+    [
+        new(0, "Dil / Tema / Başlangıç", "Language / Theme / Startup", "dil language tema theme dark light auto başlangıç startup autostart"),
+        new(0, "Vurgu Rengi / Özel Renk", "Accent Color / Swatches", "vurgu renk accent color swatch hex preset albüm album"),
+        new(0, "Güncellemeler ve Yedekleme", "Updates & JSON Backup", "update güncelleme backup yedek export import json dışa içe"),
+        new(1, "Çoklu Ekran ve Profiller", "Multi-Monitor & Display Profiles", "ekran monitor display profil profile hizalama alignment left right"),
+        new(1, "Widget Stili ve Yerleşim", "Widget Style & Layout Cards", "stil style seamless şeffaf glass cam solid kart card layout standard compact tek satır artonly simge icon"),
+        new(1, "Oynatma Tuşları / Genişlik / Boşluk", "Controls / Width / Offsets", "tuş control hover genişlik width offset dikey vertical progress ilerleme marquee kaydır animasyon animation"),
+        new(1, "Tam Ekran Gizleme ve Görev Çubuğu Sözleri", "Fullscreen Hide & Taskbar Lyrics", "tam ekran fullscreen gizle hide söz lyrics taskbar"),
+        new(2, "Yüzer Pencere ve Mini Mod", "Floating Window & Compact Mini-Float", "yüzer floating mini compact opaklık opacity medya tuşu media key"),
+        new(2, "Karıştır / Tekrar / Ses / Kısayol", "Shuffle / Repeat / Volume / Hotkeys", "shuffle karıştır repeat tekrar volume ses app uygulama hotkey kısayol"),
+        new(2, "Canlı Şarkı Sözleri ve Çalma Geçmişi", "Synced Lyrics & Playback History", "lyrics söz lrclib geçmiş history son çalınan clear temizle"),
+        new(3, "Canlı Ses Görselleştirici", "Live Audio Visualizer", "visualizer görselleştirici spektrum spectrum wasapi bars mirror glow hassasiyet sensitivity"),
+        new(4, "Kilit Tuşları ve Ses OSD", "Lock Keys & Volume OSD", "osd caps num scroll lock ses volume konum position"),
+        new(5, "Uygulama Filtresi (Yok Sayma Listesi)", "App Filter (Ignore List)", "filtre filter ignore yok say chrome edge spotify vlc firefox brave")
+    ];
+
     private static readonly SolidColorBrush FallbackDarkBgBrush = CreateFrozenBrush(Color.FromRgb(0x18, 0x18, 0x1B));
     private static readonly SolidColorBrush FallbackLightBgBrush = CreateFrozenBrush(Color.FromRgb(0xF3, 0xF3, 0xF7));
     private static readonly int[] HideDelayValues = [0, 3, 5, 15, 30];
@@ -26,6 +45,9 @@ public partial class SettingsWindow : Window
     private readonly bool _ownsTracker;
     private readonly Action? _previewLockKeys;
     private readonly Action? _previewVolumeOsd;
+    private readonly PlaybackHistoryService? _historyService;
+    private readonly string? _nowPlayingSummary;
+    private readonly List<RadioButton> _accentSwatchButtons = [];
     private WidgetPalette? _pendingPalette;
 
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
@@ -36,6 +58,13 @@ public partial class SettingsWindow : Window
     internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
     internal ComboBox WidgetStyleComboForTest => WidgetStyleCombo;
     internal ComboBox WidgetLayoutComboForTest => WidgetLayoutCombo;
+    internal TextBox SearchBoxForTest => SettingsSearchBox;
+    internal RadioButton CardStyleSolidForTest => CardStyleSolid;
+    internal RadioButton CardLayoutArtOnlyForTest => CardLayoutArtOnly;
+    internal IReadOnlyList<RadioButton> AccentSwatchButtonsForTest => _accentSwatchButtons;
+
+    internal IReadOnlyList<SettingsSearchItem> SearchSettingsForTest(string query)
+        => QuerySearchIndex(query);
 
     public SettingsWindow(
         SettingsService settingsService,
@@ -43,7 +72,9 @@ public partial class SettingsWindow : Window
         IReadOnlyList<string>? seenApps = null,
         Action? previewLockKeys = null,
         Action? previewVolumeOsd = null,
-        TaskbarTracker? taskbarTracker = null)
+        TaskbarTracker? taskbarTracker = null,
+        PlaybackHistoryService? historyService = null,
+        string? nowPlayingSummary = null)
     {
         InitializeComponent();
 
@@ -52,8 +83,11 @@ public partial class SettingsWindow : Window
         _seenApps = seenApps ?? Array.Empty<string>();
         _previewLockKeys = previewLockKeys;
         _previewVolumeOsd = previewVolumeOsd;
+        _historyService = historyService;
+        _nowPlayingSummary = nowPlayingSummary;
         _ownsTracker = taskbarTracker is null;
         _taskbarTracker = taskbarTracker ?? new TaskbarTracker();
+        BuildAccentSwatchRow();
 
         Closed += (_, _) =>
         {
@@ -173,6 +207,7 @@ public partial class SettingsWindow : Window
 
         ChkProgressBar.IsChecked = s.ShowProgressBar;
         ChkScrollText.IsChecked = s.ScrollLongText;
+        ChkTrackChangeAnim.IsChecked = s.EnableTrackChangeAnimation;
         ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
         ChkHideFullscreen.IsChecked = s.HideInFullscreen;
         ChkAutoStart.IsChecked = s.StartWithWindows;
@@ -181,6 +216,7 @@ public partial class SettingsWindow : Window
         ChkVolumeSlider.IsChecked = s.ShowVolumeSlider;
         ChkPreferAppVolume.IsChecked = s.PreferAppVolume;
         ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
+        ChkPlaybackHistory.IsChecked = s.EnablePlaybackHistory;
         ChkGlobalHotkeys.IsChecked = s.EnableGlobalHotkeys;
         ChkEnableVisualizer.IsChecked = s.EnableVisualizer;
         ChkEnableLockKeys.IsChecked = s.EnableLockKeysOsd;
@@ -338,15 +374,31 @@ public partial class SettingsWindow : Window
 
         TitleGeneral.Text = tr ? "Genel Ayarlar" : "General Settings";
         SubGeneral.Text = tr ? "Tema, dil ve sistem başlangıç tercihleri." : "Theme, language, and startup preferences.";
+        SettingsSearchBox.Tag = tr ? "Ayar ara..." : "Search settings...";
+        TitleSearchResults.Text = tr ? "Arama Sonuçları" : "Search Results";
+        NoSearchResultsText.Text = tr ? "Eşleşen ayar bulunamadı." : "No matching settings found.";
+        HeroTitleText.Text = tr ? "TaskbarBeat Aktif" : "TaskbarBeat Active";
+        int monCount = Math.Max(1, _monitors.Count);
+        string monText = tr ? $"{monCount} ekran" : $"{monCount} display{(monCount > 1 ? "s" : "")}";
+        string nowText = string.IsNullOrWhiteSpace(_nowPlayingSummary)
+            ? (tr ? "Medya bekleniyor" : "Waiting for player")
+            : _nowPlayingSummary!;
+        HeroSubtitleText.Text = $"{monText} • {nowText}";
         LblTheme.Text = tr ? "Tema" : "Theme";
         LblAccentMode.Text = tr ? "Vurgu rengi modu" : "Accent color mode";
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
         TipText.Text = tr
-            ? "TaskbarBeat v2.6 tamamen ücretsiz ve açık kaynaklıdır (MIT). Windows 11 Yerel görev çubuğu uyumu, akıllı oturum geçişi, uyku zamanlayıcısı, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses kontrolü ve genel kısayollar dahildir."
-            : "TaskbarBeat v2.6 is 100% free and open-source (MIT). Includes native seamless taskbar blending, smart session switching, sleep timer, live synced lyrics (LRCLIB), per-app volume control, Volume OSD, and global hotkeys.";
+            ? "TaskbarBeat v3.0 tamamen ücretsiz ve açık kaynaklıdır (MIT). Ekran bazlı profiller, ses çıkış değiştirici, çalma geçmişi, mini yüzer mod, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses ve genel kısayollar dahildir."
+            : "TaskbarBeat v3.0 is 100% free and open-source (MIT). Includes per-display profiles, audio output device switcher, playback history, seek preview, compact mini-float mode, synced lyrics (LRCLIB), per-app volume, and global hotkeys.";
         LblUpdateTitle.Text = tr ? "Sürüm Kontrolü" : "Updates";
-        UpdateStatusText.Text = tr ? "Mevcut sürüm: v2.6.0" : "Current version: v2.6.0";
+        UpdateStatusText.Text = tr ? "Mevcut sürüm: v3.0.0" : "Current version: v3.0.0";
+        CardStyleSeamlessText.Text = tr ? "Şeffaf" : "Seamless";
+        CardStyleGlassText.Text = tr ? "Cam Kapsül" : "Glass Pill";
+        CardStyleSolidText.Text = tr ? "Belirgin Kart" : "Solid Card";
+        CardLayoutStandardText.Text = tr ? "2 Satır" : "2 Lines";
+        CardLayoutCompactText.Text = tr ? "Tek Satır" : "Single-Line";
+        CardLayoutArtOnlyText.Text = tr ? "Sadece Simge" : "Icon Only";
         CheckUpdateBtn.Content = tr ? "Güncellemeleri Denetle" : "Check for Updates";
         LblBackupTitle.Text = tr ? "Ayar Yedekleme" : "Settings Backup";
         ImportExportStatusText.Text = tr
@@ -372,6 +424,7 @@ public partial class SettingsWindow : Window
         LblVertOffset.Text = tr ? "Dikey ince ayar" : "Vertical offset";
         ChkProgressBar.Content = tr ? "Alt ilerleme çubuğunu göster" : "Show slim progress bar";
         ChkScrollText.Content = tr ? "Uzun şarkı başlıklarını kaydır" : "Scroll long track titles";
+        ChkTrackChangeAnim.Content = tr ? "Parça değişiminde yumuşak geçiş animasyonu" : "Smooth track-change transition animation";
         ChkTaskbarLyrics.Content = tr ? "Görev çubuğunda canlı şarkı sözü göster" : "Show live synced lyric line on taskbar";
         ChkHideFullscreen.Content = tr ? "Aynı ekrandaki tam ekran oyun/videolarda gizle" : "Hide on fullscreen games/videos (same display)";
 
@@ -385,6 +438,8 @@ public partial class SettingsWindow : Window
         ChkVolumeSlider.Content = tr ? "Ses düzeyi kaydırıcısı ve sessize alma tuşunu göster" : "Show volume slider & mute button";
         ChkPreferAppVolume.Content = tr ? "Öncelikle oynatıcı uygulamasının sesini kontrol et" : "Prefer active app volume over system master";
         ChkSyncedLyrics.Content = tr ? "Canlı senkronize şarkı sözlerini (LRCLIB) etkinleştir" : "Enable live synced lyrics (LRCLIB)";
+        ChkPlaybackHistory.Content = tr ? "Son çalınan parça geçmişini kaydet" : "Keep recent playback history";
+        ClearHistoryBtn.Content = tr ? "Çalma Geçmişini Temizle" : "Clear Playback History";
         ChkGlobalHotkeys.Content = tr ? "Genel klavye kısayolları (Ctrl+Alt+Space / Oklar / M / F)" : "Global hotkeys (Ctrl+Alt+Space / Arrows / M / F)";
 
         TitleVisualizer.Text = tr ? "Canlı Ses Görselleştirici" : "Live Audio Visualizer";
@@ -507,7 +562,131 @@ public partial class SettingsWindow : Window
         WidthSlider.Value = effective.WidgetWidth;
         LeftOffsetSlider.Value = effective.LeftOffsetPx;
         VertOffsetSlider.Value = effective.VerticalOffsetPx;
+        SyncVisualOptionCards(effective.WidgetStyle, effective.WidgetLayout);
         UpdateSliderReadouts();
+    }
+
+    private void SyncVisualOptionCards(TaskbarWidgetStyle style, WidgetLayoutStyle layout)
+    {
+        if (CardStyleSeamless is not null) CardStyleSeamless.IsChecked = style == TaskbarWidgetStyle.Seamless;
+        if (CardStyleGlass is not null) CardStyleGlass.IsChecked = style == TaskbarWidgetStyle.GlassPill;
+        if (CardStyleSolid is not null) CardStyleSolid.IsChecked = style == TaskbarWidgetStyle.SolidCard;
+        if (CardLayoutStandard is not null) CardLayoutStandard.IsChecked = layout == WidgetLayoutStyle.Standard;
+        if (CardLayoutCompact is not null) CardLayoutCompact.IsChecked = layout == WidgetLayoutStyle.CompactSingleLine;
+        if (CardLayoutArtOnly is not null) CardLayoutArtOnly.IsChecked = layout == WidgetLayoutStyle.ArtOnly;
+    }
+
+    private void BuildAccentSwatchRow()
+    {
+        if (AccentSwatchPanel is null) return;
+        AccentSwatchPanel.Children.Clear();
+        _accentSwatchButtons.Clear();
+
+        var swatchStyle = TryFindResource("FluentAccentDot") as Style;
+        for (int i = 0; i < ThemeService.AccentPresets.Length; i++)
+        {
+            int idx = i;
+            var preset = ThemeService.AccentPresets[i];
+            var dot = new RadioButton
+            {
+                GroupName = "AccentDotGroup",
+                Style = swatchStyle,
+                Background = CreateFrozenBrush(ThemeService.ParseHexOrDefault(preset.Hex, isDark: true)),
+                ToolTip = $"{preset.NameTr} / {preset.NameEn}",
+                Tag = idx
+            };
+            dot.Click += (_, _) =>
+            {
+                if (_loading) return;
+                _loading = true;
+                AccentModeCombo.SelectedIndex = 1; // Fixed custom color
+                AccentPresetCombo.SelectedIndex = idx;
+                _loading = false;
+                SaveCurrentFromUi();
+            };
+            _accentSwatchButtons.Add(dot);
+            AccentSwatchPanel.Children.Add(dot);
+        }
+    }
+
+    private void StyleCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int idx)) return;
+        WidgetStyleCombo.SelectedIndex = Math.Clamp(idx, 0, 2);
+    }
+
+    private void LayoutCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton { Tag: string tag } || !int.TryParse(tag, out int idx)) return;
+        WidgetLayoutCombo.SelectedIndex = Math.Clamp(idx, 0, 2);
+    }
+
+    private void ClearHistoryBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _historyService?.Clear();
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        ClearHistoryBtn.Content = tr ? "Temizlendi ✓" : "Cleared ✓";
+    }
+
+    private static IReadOnlyList<SettingsSearchItem> QuerySearchIndex(string? query)
+    {
+        string q = (query ?? string.Empty).Trim();
+        if (q.Length == 0) return [];
+
+        return SearchIndex
+            .Where(item =>
+                item.TitleTr.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.TitleEn.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.Keywords.Contains(q, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+    }
+
+    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (PageSearchResults is null || SearchResultsPanel is null) return;
+
+        string query = SettingsSearchBox.Text.Trim();
+        if (query.Length == 0)
+        {
+            PageSearchResults.Visibility = Visibility.Collapsed;
+            UpdateVisiblePage();
+            return;
+        }
+
+        PageGeneral.Visibility = Visibility.Collapsed;
+        PageTaskbar.Visibility = Visibility.Collapsed;
+        PageFlyout.Visibility = Visibility.Collapsed;
+        PageVisualizer.Visibility = Visibility.Collapsed;
+        PageNotifications.Visibility = Visibility.Collapsed;
+        PageApps.Visibility = Visibility.Collapsed;
+        PageSearchResults.Visibility = Visibility.Visible;
+
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        var matches = QuerySearchIndex(query);
+        SubSearchResults.Text = tr ? $"\"{query}\" için {matches.Count} sonuç" : $"{matches.Count} result(s) for \"{query}\"";
+        SearchResultsPanel.Children.Clear();
+        NoSearchResultsText.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var btnStyle = TryFindResource("FluentButton") as Style;
+        foreach (var item in matches)
+        {
+            int targetPage = item.PageIndex;
+            string label = tr ? item.TitleTr : item.TitleEn;
+            var btn = new Button
+            {
+                Content = label,
+                Style = btnStyle,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(14, 10, 14, 10),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            btn.Click += (_, _) =>
+            {
+                SettingsSearchBox.Text = string.Empty;
+                SelectPage(targetPage);
+            };
+            SearchResultsPanel.Children.Add(btn);
+        }
     }
 
     private void ProfileScopeCombo_Changed(object sender, SelectionChangedEventArgs e)
@@ -572,6 +751,12 @@ public partial class SettingsWindow : Window
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
         WidgetStyleCombo.IsEnabled = layoutEditable;
         WidgetLayoutCombo.IsEnabled = layoutEditable;
+        if (CardStyleSeamless is not null) CardStyleSeamless.IsEnabled = layoutEditable;
+        if (CardStyleGlass is not null) CardStyleGlass.IsEnabled = layoutEditable;
+        if (CardStyleSolid is not null) CardStyleSolid.IsEnabled = layoutEditable;
+        if (CardLayoutStandard is not null) CardLayoutStandard.IsEnabled = layoutEditable;
+        if (CardLayoutCompact is not null) CardLayoutCompact.IsEnabled = layoutEditable;
+        if (CardLayoutArtOnly is not null) CardLayoutArtOnly.IsEnabled = layoutEditable;
         AccentPresetCombo.IsEnabled = s.AccentMode == AccentColorMode.Fixed;
         UpdateAccentSwatch(s);
         UpdateSafeZoneStatus(s);
@@ -579,10 +764,18 @@ public partial class SettingsWindow : Window
 
     private void UpdateAccentSwatch(AppSettings s)
     {
-        if (AccentSwatchDot is null) return;
-        Color swatchColor = ThemeService.ParseHexOrDefault(s.CustomAccentHex, isDark: true);
-        AccentSwatchDot.Background = CreateFrozenBrush(swatchColor);
-        AccentSwatchDot.Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.4;
+        if (AccentSwatchDot is not null)
+        {
+            Color swatchColor = ThemeService.ParseHexOrDefault(s.CustomAccentHex, isDark: true);
+            AccentSwatchDot.Background = CreateFrozenBrush(swatchColor);
+            AccentSwatchDot.Opacity = s.AccentMode == AccentColorMode.Fixed ? 1.0 : 0.4;
+        }
+
+        int presetIdx = FindPresetIndex(s.CustomAccentHex);
+        for (int i = 0; i < _accentSwatchButtons.Count; i++)
+        {
+            _accentSwatchButtons[i].IsChecked = s.AccentMode == AccentColorMode.Fixed && i == presetIdx;
+        }
     }
 
     private void UpdateSafeZoneStatus(AppSettings s)
@@ -833,6 +1026,7 @@ public partial class SettingsWindow : Window
         updated.ShowVolumeSlider = ChkVolumeSlider.IsChecked == true;
         updated.PreferAppVolume = ChkPreferAppVolume.IsChecked == true;
         updated.EnableSyncedLyrics = ChkSyncedLyrics.IsChecked == true;
+        updated.EnablePlaybackHistory = ChkPlaybackHistory.IsChecked == true;
         updated.EnableGlobalHotkeys = ChkGlobalHotkeys.IsChecked == true;
         updated.EnableVisualizer = ChkEnableVisualizer.IsChecked == true;
         updated.VisualizerMode = VisualizerStyleCombo.SelectedIndex switch
@@ -849,10 +1043,12 @@ public partial class SettingsWindow : Window
         updated.IgnoredApps = ignored;
         updated.ShowProgressBar = ChkProgressBar.IsChecked == true;
         updated.ScrollLongText = ChkScrollText.IsChecked == true;
+        updated.EnableTrackChangeAnimation = ChkTrackChangeAnim.IsChecked == true;
         updated.ShowLyricsOnTaskbar = ChkTaskbarLyrics.IsChecked == true;
         updated.HideInFullscreen = ChkHideFullscreen.IsChecked == true;
         updated.StartWithWindows = ChkAutoStart.IsChecked == true;
 
+        SyncVisualOptionCards(chosenStyle, chosenLayout);
         UpdateControlAvailability(updated);
         if (liveDebounce)
         {

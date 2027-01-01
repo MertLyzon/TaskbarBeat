@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>TaskbarBeat</AssemblyName>
     <RootNamespace>TaskbarBeat</RootNamespace>
-    <Version>2.6.0</Version>
+    <Version>3.0.0</Version>
     <Authors>TaskbarBeat Contributors</Authors>
     <Description>Free and open-source Windows 11 bottom-left taskbar Now Playing media widget.</Description>
     <InvariantGlobalization>false</InvariantGlobalization>

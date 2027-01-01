@@ -21,6 +21,7 @@ public partial class App : Application
     private AudioVolumeService? _volumeService;
     private LyricsService? _lyricsService;
     private SleepTimerService? _sleepTimerService;
+    private PlaybackHistoryService? _historyService;
     private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
     private FlyoutWindow? _flyoutWindow;
@@ -46,7 +47,7 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         SessionEnding += (_, _) => { try { _settingsService?.FlushPendingSave(); } catch { } };
 
-        LoggerService.Info("TaskbarBeat v2.6.0 starting...");
+        LoggerService.Info("TaskbarBeat v3.0.0 starting...");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, MutexName, out bool isNewInstance);
         if (!isNewInstance)
@@ -67,6 +68,7 @@ public partial class App : Application
             _volumeService.SetVolumeNotificationsEnabled(_settingsService.Current.EnableVolumeOsd);
             _lyricsService = new LyricsService();
             _sleepTimerService = new SleepTimerService();
+            _historyService = new PlaybackHistoryService();
             _sleepTimerService.Expired += (_, _) =>
             {
                 Dispatcher.BeginInvoke(async () =>
@@ -93,7 +95,8 @@ public partial class App : Application
                 _volumeService,
                 _sleepTimerService,
                 OpenSettings,
-                ToggleFloatingMode);
+                ToggleFloatingMode,
+                _historyService);
 
             _volumeService.MasterVolumeChanged += (_, args) =>
             {
@@ -156,6 +159,10 @@ public partial class App : Application
                     var settings = _settingsService.Current;
                     _visualizerService.Configure(settings.EnableVisualizer, media.HasSession && media.IsPlaying, settings.VisualizerSensitivity);
                     _trayIconService.UpdateState(media, settings, _isManuallyHidden);
+                    if (settings.EnablePlaybackHistory && media.HasSession && media.HasTitle)
+                    {
+                        _historyService?.Record(media);
+                    }
                     _flyoutWindow?.ApplyPalette(ResolveMediaPalette(settings));
                     MaybeFetchLyrics(media, settings);
                 });
@@ -237,7 +244,7 @@ public partial class App : Application
                     ResolveMediaPalette(_settingsService.Current));
             }
 
-            LoggerService.Info($"TaskbarBeat v2.6.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
+            LoggerService.Info($"TaskbarBeat v3.0.0 started successfully. Taskbars found: {TaskbarTracker.EnumerateTaskbars().Count}");
         }
         catch (Exception ex)
         {
@@ -534,7 +541,11 @@ public partial class App : Application
                     var (pct, muted, _) = _volumeService!.ReadVolume();
                     GetOrCreateVolumeOsd().ShowVolume(pct > 0 ? pct : 65, muted, _settingsService.Current, ResolveStablePalette(_settingsService.Current), GetPrimaryWorkAreaDip());
                 },
-                taskbarTracker: _taskbarTracker);
+                taskbarTracker: _taskbarTracker,
+                historyService: _historyService,
+                nowPlayingSummary: _mediaService?.CurrentMedia is { HasSession: true, HasTitle: true } m
+                    ? (string.IsNullOrWhiteSpace(m.Artist) ? m.Title : $"{m.Title} — {m.Artist}")
+                    : null);
 
             _settingsWindow.ApplyTheme(palette);
             _settingsWindow.Closed += (_, _) =>

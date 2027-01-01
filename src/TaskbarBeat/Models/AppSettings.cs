@@ -150,6 +150,7 @@ public sealed class AppSettings
 
     // Media Flyout & Floating Mode
     public bool IsFloatingMode { get; set; } = false;
+    public bool IsCompactFloating { get; set; } = false;
     public double? FloatingLeft { get; set; } = null;
     public double? FloatingTop { get; set; } = null;
     public double FloatingOpacity { get; set; } = 0.96;
@@ -202,6 +203,8 @@ public sealed class AppSettings
     // Toggles
     public bool ShowProgressBar { get; set; } = true;
     public bool ScrollLongText { get; set; } = true;
+    public bool EnableTrackChangeAnimation { get; set; } = true;
+    public bool EnablePlaybackHistory { get; set; } = true;
     public bool HideInFullscreen { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
 
@@ -222,6 +225,7 @@ public sealed class AppSettings
         LeftOffsetPx = LeftOffsetPx,
         VerticalOffsetPx = VerticalOffsetPx,
         IsFloatingMode = IsFloatingMode,
+        IsCompactFloating = IsCompactFloating,
         FloatingLeft = FloatingLeft,
         FloatingTop = FloatingTop,
         FloatingOpacity = FloatingOpacity,
@@ -245,6 +249,8 @@ public sealed class AppSettings
         IgnoredApps = IgnoredApps is null ? [] : [.. IgnoredApps],
         ShowProgressBar = ShowProgressBar,
         ScrollLongText = ScrollLongText,
+        EnableTrackChangeAnimation = EnableTrackChangeAnimation,
+        EnablePlaybackHistory = EnablePlaybackHistory,
         HideInFullscreen = HideInFullscreen,
         StartWithWindows = StartWithWindows
     };
