@@ -93,6 +93,9 @@ public partial class WidgetWindow : Window
     private Storyboard? _artistMarquee;
     private IntPtr _menuMouseHook;
     private NativeMethods.LowLevelMouseProc? _menuMouseHookProc;
+    private IntPtr _menuKeyboardHook;
+    private NativeMethods.LowLevelKeyboardProc? _menuKeyboardHookProc;
+    private IntPtr _foregroundHwndAtMenuOpen;
     private DateTime _contextMenuOpenedUtc = DateTime.MinValue;
 
     public WidgetWindow(
@@ -169,10 +172,14 @@ public partial class WidgetWindow : Window
     internal MenuItem CtxTaskbarLyricsElement => CtxTaskbarLyrics;
     internal ContextMenu WidgetContextMenuElement => WidgetContextMenu;
     internal bool IsMenuMouseHookActiveForTest => _menuMouseHook != IntPtr.Zero;
+    internal bool IsMenuWatchersActiveForTest => _menuMouseHook != IntPtr.Zero || _menuKeyboardHook != IntPtr.Zero;
     internal string? BoundMonitorDevice => _boundMonitorDevice;
 
     internal void UpdateProgressBarForTest() => UpdateProgressBar();
     internal void ToggleTaskbarLyricsFromContextMenuForTest() => CtxTaskbarLyrics_Click(CtxTaskbarLyrics, new RoutedEventArgs());
+    internal void SimulateGlobalMouseDownForTest(int screenX, int screenY) => HandleGlobalMouseDownWhileMenuOpen(screenX, screenY, bypassDebounce: true);
+    internal void SimulateEscapeKeyForTest() => HandleGlobalEscapeWhileMenuOpen();
+    internal IReadOnlyList<PixelRect> GetOpenContextMenuRectsForTest() => GetOpenContextMenuRects();
 
     internal static bool IsPointInsideAnyRect(int screenX, int screenY, IReadOnlyList<PixelRect> rects)
     {
@@ -189,13 +196,16 @@ public partial class WidgetWindow : Window
 
     internal static bool ShouldDismissContextMenuOnForegroundChange(
         IntPtr foregroundHwnd,
+        IntPtr foregroundHwndAtOpen,
         uint foregroundPid,
         uint ownPid,
         double elapsedSinceOpenMs,
         bool isShellOverlayForeground)
     {
         if (isShellOverlayForeground) return true;
-        return elapsedSinceOpenMs >= 180.0 && foregroundHwnd != IntPtr.Zero && foregroundPid != ownPid;
+        if (elapsedSinceOpenMs < 250.0) return false;
+        if (foregroundHwnd == IntPtr.Zero || foregroundPid == ownPid) return false;
+        return foregroundHwnd != foregroundHwndAtOpen;
     }
 
     private AppSettings GetEffectiveSettings()
@@ -1055,7 +1065,16 @@ public partial class WidgetWindow : Window
                 if (fg != IntPtr.Zero) NativeMethods.GetWindowThreadProcessId(fg, out fgPid);
                 bool shellFg = _taskbarTracker.IsShellOverlayForegroundForTaskbar(placement.TargetTaskbarHwnd);
                 double elapsedMs = (DateTime.UtcNow - _contextMenuOpenedUtc).TotalMilliseconds;
-                if (ShouldDismissContextMenuOnForegroundChange(fg, fgPid, (uint)Environment.ProcessId, elapsedMs, shellFg))
+
+                // If HideFlyout() restored an external foreground window during the initial settle window,
+                // capture that baseline so we only dismiss on a subsequent real window switch.
+                if (!shellFg && elapsedMs < 250.0 && fg != IntPtr.Zero && fgPid != (uint)Environment.ProcessId)
+                {
+                    _foregroundHwndAtMenuOpen = fg;
+                }
+
+                if (ShouldDismissContextMenuOnForegroundChange(
+                        fg, _foregroundHwndAtMenuOpen, fgPid, (uint)Environment.ProcessId, elapsedMs, shellFg))
                 {
                     DismissContextMenu();
                     contextMenuOpen = false;
@@ -1382,6 +1401,7 @@ public partial class WidgetWindow : Window
     {
         _contextMenuOpenedUtc = DateTime.UtcNow;
         _flyoutWindow.HideFlyout();
+        _foregroundHwndAtMenuOpen = NativeMethods.GetForegroundWindow();
 
         var effectiveForHover = GetEffectiveSettings();
         if (_isHovered || _hoverForcedByCursorWake || HoverControlsOverlay.IsHitTestVisible)
@@ -1458,22 +1478,13 @@ public partial class WidgetWindow : Window
         CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
         CtxExit.Header = tr ? "Çıkış" : "Exit";
 
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-        {
-            if (!WidgetContextMenu.IsOpen) return;
-            if (PresentationSource.FromVisual(WidgetContextMenu) is HwndSource popupSrc && popupSrc.Handle != IntPtr.Zero)
-            {
-                NativeMethods.SetForegroundWindow(popupSrc.Handle);
-            }
-            WidgetContextMenu.Focus();
-        });
-
         StartOutsideClickWatcher();
     }
 
     private void WidgetContextMenu_Closed(object sender, RoutedEventArgs e)
     {
         StopOutsideClickWatcher();
+        _foregroundHwndAtMenuOpen = IntPtr.Zero;
         CtxSleepTimer.IsSubmenuOpen = false;
         CtxDisplayAppearance.IsSubmenuOpen = false;
 
@@ -1504,31 +1515,60 @@ public partial class WidgetWindow : Window
 
     private void StartOutsideClickWatcher()
     {
-        if (_menuMouseHook != IntPtr.Zero) return;
-        try
+        using var currentProc = Process.GetCurrentProcess();
+        using var module = currentProc.MainModule;
+        IntPtr hMod = NativeMethods.GetModuleHandle(module?.ModuleName);
+
+        if (_menuMouseHook == IntPtr.Zero)
         {
-            _menuMouseHookProc = MenuMouseHookCallback;
-            using var currentProc = Process.GetCurrentProcess();
-            using var module = currentProc.MainModule;
-            IntPtr hMod = NativeMethods.GetModuleHandle(module?.ModuleName);
-            _menuMouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _menuMouseHookProc, hMod, 0);
+            try
+            {
+                _menuMouseHookProc = MenuMouseHookCallback;
+                _menuMouseHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_MOUSE_LL, _menuMouseHookProc, hMod, 0);
+            }
+            catch (Exception ex)
+            {
+                LoggerService.Warn($"Context menu outside-click hook failed: {ex.Message}");
+            }
         }
-        catch (Exception ex)
+
+        if (_menuKeyboardHook == IntPtr.Zero)
         {
-            LoggerService.Warn($"Context menu outside-click hook failed: {ex.Message}");
+            try
+            {
+                _menuKeyboardHookProc = MenuKeyboardHookCallback;
+                _menuKeyboardHook = NativeMethods.SetWindowsHookEx(NativeMethods.WH_KEYBOARD_LL, _menuKeyboardHookProc, hMod, 0);
+            }
+            catch (Exception ex)
+            {
+                LoggerService.Warn($"Context menu Escape hook failed: {ex.Message}");
+            }
         }
     }
 
     private void StopOutsideClickWatcher()
     {
-        if (_menuMouseHook == IntPtr.Zero) return;
-        try
+        if (_menuMouseHook != IntPtr.Zero)
         {
-            NativeMethods.UnhookWindowsHookEx(_menuMouseHook);
+            try
+            {
+                NativeMethods.UnhookWindowsHookEx(_menuMouseHook);
+            }
+            catch { }
+            _menuMouseHook = IntPtr.Zero;
+            _menuMouseHookProc = null;
         }
-        catch { }
-        _menuMouseHook = IntPtr.Zero;
-        _menuMouseHookProc = null;
+
+        if (_menuKeyboardHook != IntPtr.Zero)
+        {
+            try
+            {
+                NativeMethods.UnhookWindowsHookEx(_menuKeyboardHook);
+            }
+            catch { }
+            _menuKeyboardHook = IntPtr.Zero;
+            _menuKeyboardHookProc = null;
+        }
     }
 
     private IntPtr MenuMouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -1549,6 +1589,32 @@ public partial class WidgetWindow : Window
         }
 
         return NativeMethods.CallNextHookEx(_menuMouseHook, nCode, wParam, lParam);
+    }
+
+    private IntPtr MenuKeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && (wParam == (IntPtr)NativeMethods.WM_KEYDOWN || wParam == (IntPtr)NativeMethods.WM_SYSKEYDOWN))
+        {
+            var info = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
+            if (info.vkCode == NativeMethods.VK_ESCAPE)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Send, HandleGlobalEscapeWhileMenuOpen);
+            }
+        }
+
+        return NativeMethods.CallNextHookEx(_menuKeyboardHook, nCode, wParam, lParam);
+    }
+
+    private void HandleGlobalEscapeWhileMenuOpen()
+    {
+        if (WidgetContextMenu.IsOpen)
+        {
+            DismissContextMenu();
+        }
+        else
+        {
+            StopOutsideClickWatcher();
+        }
     }
 
     private List<PixelRect> GetOpenContextMenuRects()
@@ -1576,11 +1642,16 @@ public partial class WidgetWindow : Window
         return rects;
     }
 
-    private void HandleGlobalMouseDownWhileMenuOpen(int screenX, int screenY)
+    private void HandleGlobalMouseDownWhileMenuOpen(int screenX, int screenY, bool bypassDebounce = false)
     {
         if (!WidgetContextMenu.IsOpen)
         {
             StopOutsideClickWatcher();
+            return;
+        }
+
+        if (!bypassDebounce && (DateTime.UtcNow - _contextMenuOpenedUtc).TotalMilliseconds < 50.0)
+        {
             return;
         }
 

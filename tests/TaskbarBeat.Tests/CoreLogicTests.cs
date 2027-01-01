@@ -3338,16 +3338,19 @@ public sealed class CoreLogicTests
 
         var ownPid = 1000u;
         var otherPid = 2000u;
-        var fg = new IntPtr(0x1234);
+        var fgOpen = new IntPtr(0x1234);
+        var fgOther = new IntPtr(0x5678);
 
-        // Within 180ms open grace for normal app -> do not prematurely dismiss
-        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 80.0, isShellOverlayForeground: false));
+        // Same external window that was already foreground at open must KEEP menu open (instant-close regression test)
+        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fgOpen, fgOpen, otherPid, ownPid, 5000.0, isShellOverlayForeground: false));
+        // Different external window within 250ms settle window (e.g. HideFlyout restoring fg) -> keep open
+        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fgOther, fgOpen, otherPid, ownPid, 80.0, isShellOverlayForeground: false));
         // Own process holds foreground -> keep open
-        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, ownPid, ownPid, 500.0, isShellOverlayForeground: false));
-        // External process holds foreground after grace -> dismiss
-        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 250.0, isShellOverlayForeground: false));
-        // Shell overlay (Start Menu / Action Center) -> dismiss immediately even during grace
-        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fg, otherPid, ownPid, 10.0, isShellOverlayForeground: true));
+        Assert.False(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fgOther, fgOpen, ownPid, ownPid, 500.0, isShellOverlayForeground: false));
+        // Different external process takes foreground after 250ms (Alt+Tab / app switch) -> dismiss
+        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fgOther, fgOpen, otherPid, ownPid, 300.0, isShellOverlayForeground: false));
+        // Shell overlay (Start Menu / Action Center) -> dismiss immediately even during settle window
+        Assert.True(WidgetWindow.ShouldDismissContextMenuOnForegroundChange(fgOpen, fgOpen, otherPid, ownPid, 10.0, isShellOverlayForeground: true));
     }
 
     [Fact]
@@ -3380,8 +3383,11 @@ public sealed class CoreLogicTests
 
                 Assert.False(menu.HasDropShadow);
                 Assert.Equal(PlacementMode.Top, menu.Placement);
-                Assert.Equal(-12.0, menu.HorizontalOffset);
-                Assert.Equal(8.0, menu.VerticalOffset);
+                Assert.Equal(-10.0, menu.HorizontalOffset);
+                Assert.Equal(0.0, menu.VerticalOffset);
+                Assert.Equal(PlacementMode.Top, System.Windows.Controls.ContextMenuService.GetPlacement(widget));
+                Assert.Equal(-10.0, System.Windows.Controls.ContextMenuService.GetHorizontalOffset(widget));
+                Assert.Equal(0.0, System.Windows.Controls.ContextMenuService.GetVerticalOffset(widget));
 
                 widget.Close();
                 flyout.Close();
@@ -3428,18 +3434,37 @@ public sealed class CoreLogicTests
 
                 widget.WidgetContextMenuElement.IsOpen = true;
                 FlushDispatcher();
+                Assert.True(widget.WidgetContextMenuElement.IsOpen);
                 Assert.False(widget.HoverOverlayElement.IsHitTestVisible);
+                Assert.True(widget.IsMenuWatchersActiveForTest);
 
-                widget.DismissContextMenu();
+                // Inside click keeps menu open; outside click closes menu and unhooks BOTH watchers
+                var rects = widget.GetOpenContextMenuRectsForTest();
+                Assert.NotEmpty(rects);
+                var r = rects[0];
+                widget.SimulateGlobalMouseDownForTest((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+                FlushDispatcher();
+                Assert.True(widget.WidgetContextMenuElement.IsOpen);
+
+                widget.SimulateGlobalMouseDownForTest(r.Right + 100, r.Bottom + 100);
                 FlushDispatcher();
                 Assert.False(widget.WidgetContextMenuElement.IsOpen);
-                Assert.False(widget.IsMenuMouseHookActiveForTest);
+                Assert.False(widget.IsMenuWatchersActiveForTest);
+
+                // Escape key dismisses menu and unhooks both watchers
+                widget.WidgetContextMenuElement.IsOpen = true;
+                FlushDispatcher();
+                Assert.True(widget.IsMenuWatchersActiveForTest);
+                widget.SimulateEscapeKeyForTest();
+                FlushDispatcher();
+                Assert.False(widget.WidgetContextMenuElement.IsOpen);
+                Assert.False(widget.IsMenuWatchersActiveForTest);
 
                 // Opening again and closing the widget directly must also leave no active hook
                 widget.WidgetContextMenuElement.IsOpen = true;
                 FlushDispatcher();
                 widget.Close();
-                Assert.False(widget.IsMenuMouseHookActiveForTest);
+                Assert.False(widget.IsMenuWatchersActiveForTest);
 
                 flyout.Close();
             });

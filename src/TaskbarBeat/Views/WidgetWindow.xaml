@@ -17,14 +17,17 @@
         MouseLeftButtonUp="Root_MouseLeftButtonUp"
         MouseDown="Root_MouseDown"
         MouseWheel="Root_MouseWheel"
+        ContextMenuService.Placement="Top"
+        ContextMenuService.HorizontalOffset="-10"
+        ContextMenuService.VerticalOffset="0"
         FontFamily="{DynamicResource UiFont}">
 
     <Window.ContextMenu>
         <ContextMenu x:Name="WidgetContextMenu"
                      Style="{StaticResource FluentContextMenu}"
                      Placement="Top"
-                     HorizontalOffset="-12"
-                     VerticalOffset="8"
+                     HorizontalOffset="-10"
+                     VerticalOffset="0"
                      Opened="WidgetContextMenu_Opened"
                      Closed="WidgetContextMenu_Closed">
             <MenuItem x:Name="CtxPlayPause" Style="{StaticResource FluentMenuItem}" Header="Oynat / Duraklat" Click="CtxPlayPause_Click" />
