@@ -1743,4 +1743,164 @@ public sealed class CoreLogicTests
         string ua = UpdateCheckService.GetUserAgent();
         Assert.Equal($"TaskbarBeat/{v.Major}.{v.Minor}.{v.Build}", ua);
     }
+
+    [Fact]
+    public void WidgetWindow_HoverOverlay_AdaptsPerStyleWithoutBlackBlotch()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_HoverStyles_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.UpdateLayout();
+
+                foreach (var themePref in new[] { ThemePreference.Dark, ThemePreference.Light })
+                {
+                    bool isDark = themePref == ThemePreference.Dark;
+                    var expectedPalette = WidgetPalette.Create(isDark, ColorExtractor.DefaultDarkAccent);
+
+                    foreach (var style in new[] { TaskbarWidgetStyle.Seamless, TaskbarWidgetStyle.GlassPill, TaskbarWidgetStyle.SolidCard })
+                    {
+                        settings.Update(s =>
+                        {
+                            s.Theme = themePref;
+                            s.WidgetStyle = style;
+                            s.WidgetLayout = WidgetLayoutStyle.Standard;
+                            s.ControlMode = ControlDisplayMode.OnHover;
+                        });
+
+                        widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                        widget.UpdateLayout();
+
+                        Assert.IsType<LinearGradientBrush>(widget.TextColumnElement.OpacityMask);
+                        Assert.IsType<LinearGradientBrush>(widget.VisualizerCanvasElement.OpacityMask);
+
+                        switch (style)
+                        {
+                            case TaskbarWidgetStyle.Seamless:
+                                Assert.Equal(Brushes.Transparent, widget.HoverOverlayElement.Background);
+                                Assert.Equal(new Thickness(0), widget.HoverOverlayElement.BorderThickness);
+                                break;
+
+                            case TaskbarWidgetStyle.GlassPill:
+                                var glassBg = Assert.IsType<SolidColorBrush>(widget.HoverOverlayElement.Background);
+                                Assert.Equal(0xFF, glassBg.Color.R);
+                                Assert.True(glassBg.Color.A < 0x90, $"Expected translucent glass hover capsule, got alpha={glassBg.Color.A}");
+                                Assert.True(widget.HoverOverlayElement.BorderThickness.Left > 0);
+                                Assert.True(widget.HoverOverlayElement.CornerRadius.TopLeft > 0);
+                                break;
+
+                            case TaskbarWidgetStyle.SolidCard:
+                                var cardGrad = Assert.IsType<LinearGradientBrush>(widget.HoverOverlayElement.Background);
+                                Assert.True(cardGrad.GradientStops.Count >= 3);
+                                Assert.Equal(expectedPalette.HoverSurfaceBrush.Color, cardGrad.GradientStops[^1].Color);
+                                break;
+                        }
+
+                        widget.SetHoverStateForTest(hovered: false, hasActiveMedia: true);
+                        widget.UpdateLayout();
+
+                        Assert.Null(widget.TextColumnElement.OpacityMask);
+                        Assert.Null(widget.VisualizerCanvasElement.OpacityMask);
+                    }
+                }
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_HoverOverlay_DoesNotShowOnEffectiveArtOnly()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_HoverArtOnly_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.WidgetLayout = WidgetLayoutStyle.ArtOnly;
+                    s.ControlMode = ControlDisplayMode.OnHover;
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+                widget.SetHoverStateForTest(hovered: true, hasActiveMedia: true);
+                widget.UpdateLayout();
+
+                Assert.Equal(0.0, widget.HoverOverlayElement.Opacity, precision: 2);
+                Assert.False(widget.HoverOverlayElement.IsHitTestVisible);
+                Assert.Null(widget.TextColumnElement.OpacityMask);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, 5, false)]
+    [InlineData(false, true, 1, true)]
+    [InlineData(false, false, 1, false)]
+    [InlineData(false, false, 2, true)]
+    public void TaskbarTracker_ShouldSuppressBehindTaskbar_CoversShellOverlayAndTransientTicks(
+        bool isAboveTaskbar,
+        bool isShellOverlayForeground,
+        int consecutiveBelowCount,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            TaskbarTracker.ShouldSuppressBehindTaskbar(isAboveTaskbar, isShellOverlayForeground, consecutiveBelowCount));
+    }
 }

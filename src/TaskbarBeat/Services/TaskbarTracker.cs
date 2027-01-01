@@ -74,6 +74,7 @@ public sealed class TaskbarTracker : IDisposable
     private IntPtr _foregroundHook;
     private IntPtr _switchEndHook;
     private IntPtr _minimizeEndHook;
+    private IntPtr _cloakHook;
     private NativeMethods.WinEventDelegate? _winEventDelegate;
     private int _zOrderSettleRemaining;
     private bool _cacheDirty = true;
@@ -95,7 +96,7 @@ public sealed class TaskbarTracker : IDisposable
 
         _zOrderSettleTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(130)
+            Interval = TimeSpan.FromMilliseconds(90)
         };
         _zOrderSettleTimer.Tick += (_, _) =>
         {
@@ -136,6 +137,15 @@ public sealed class TaskbarTracker : IDisposable
             _minimizeEndHook = NativeMethods.SetWinEventHook(
                 NativeMethods.EVENT_SYSTEM_MINIMIZEEND,
                 NativeMethods.EVENT_SYSTEM_MINIMIZEEND,
+                IntPtr.Zero,
+                _winEventDelegate,
+                0,
+                0,
+                NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS);
+
+            _cloakHook = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_OBJECT_CLOAKED,
+                NativeMethods.EVENT_OBJECT_UNCLOAKED,
                 IntPtr.Zero,
                 _winEventDelegate,
                 0,
@@ -451,9 +461,33 @@ public sealed class TaskbarTracker : IDisposable
     public Rect GetFlyoutAnchorDipRect() => ToAnchorDipRect(LastPlacement);
     public Rect GetMonitorWorkAreaDipRect() => ToWorkAreaDipRect(LastPlacement);
 
-    public void ApplyPlacement(IntPtr hwnd, TaskbarPlacement placement, bool forceTopmostPulse = false)
+    public static bool ShouldSuppressBehindTaskbar(bool isAboveTaskbar, bool isShellOverlayForeground, int consecutiveBelowCount)
+        => !isAboveTaskbar && (isShellOverlayForeground || consecutiveBelowCount >= 2);
+
+    public bool IsShellOverlayForegroundForTaskbar(IntPtr taskbarHwnd)
     {
-        if (hwnd == IntPtr.Zero) return;
+        IntPtr fg = NativeMethods.GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+
+        if (taskbarHwnd != IntPtr.Zero)
+        {
+            IntPtr taskbarMonitor = NativeMethods.MonitorFromWindow(taskbarHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            IntPtr fgMonitor = NativeMethods.MonitorFromWindow(fg, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            if (fgMonitor != taskbarMonitor) return false;
+        }
+
+        if (NativeMethods.TryGetWindowBand(fg, out uint band) && band > 1)
+        {
+            return true;
+        }
+
+        string className = NativeMethods.GetWindowClassName(fg);
+        return className is "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow";
+    }
+
+    public bool ApplyPlacement(IntPtr hwnd, TaskbarPlacement placement, bool forceTopmostPulse = false)
+    {
+        if (hwnd == IntPtr.Zero) return true;
 
         var desired = new NativeMethods.RECT
         {
@@ -469,12 +503,7 @@ public sealed class TaskbarTracker : IDisposable
 
         if (needsZOrderFix)
         {
-            NativeMethods.SetWindowPos(
-                hwnd,
-                NativeMethods.HWND_NOTOPMOST,
-                0, 0, 0, 0,
-                NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
-
+            // Zero-flicker atomic raise first before resorting to a NOTOPMOST pulse.
             NativeMethods.SetWindowPos(
                 hwnd,
                 NativeMethods.HWND_TOPMOST,
@@ -484,8 +513,37 @@ public sealed class TaskbarTracker : IDisposable
                 placement.HeightPx,
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW | NativeMethods.SWP_NOOWNERZORDER);
 
+            bool aboveNow = placement.TargetTaskbarHwnd == IntPtr.Zero
+                            || NativeMethods.IsWindowAbove(hwnd, placement.TargetTaskbarHwnd);
+
+            bool trayInHigherBand = placement.TargetTaskbarHwnd != IntPtr.Zero
+                                    && NativeMethods.TryGetWindowBand(hwnd, out uint candBand)
+                                    && NativeMethods.TryGetWindowBand(placement.TargetTaskbarHwnd, out uint trayBand)
+                                    && trayBand > candBand;
+
+            if (!aboveNow && !trayInHigherBand)
+            {
+                NativeMethods.SetWindowPos(
+                    hwnd,
+                    NativeMethods.HWND_NOTOPMOST,
+                    0, 0, 0, 0,
+                    NativeMethods.SWP_NOMOVE | NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
+
+                NativeMethods.SetWindowPos(
+                    hwnd,
+                    NativeMethods.HWND_TOPMOST,
+                    placement.LeftPx,
+                    placement.TopPx,
+                    placement.WidthPx,
+                    placement.HeightPx,
+                    NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW | NativeMethods.SWP_NOOWNERZORDER);
+
+                aboveNow = placement.TargetTaskbarHwnd == IntPtr.Zero
+                           || NativeMethods.IsWindowAbove(hwnd, placement.TargetTaskbarHwnd);
+            }
+
             _lastAppliedRects[hwnd] = desired;
-            return;
+            return aboveNow;
         }
 
         if (!_lastAppliedRects.TryGetValue(hwnd, out var prev) || !prev.EqualsRect(desired))
@@ -500,6 +558,8 @@ public sealed class TaskbarTracker : IDisposable
                 NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_NOOWNERZORDER);
             _lastAppliedRects[hwnd] = desired;
         }
+
+        return true;
     }
 
     public void ForgetWindow(IntPtr hwnd)
@@ -567,11 +627,17 @@ public sealed class TaskbarTracker : IDisposable
         uint dwEventThread,
         uint dwmsEventTime)
     {
+        if (eventType is NativeMethods.EVENT_OBJECT_CLOAKED or NativeMethods.EVENT_OBJECT_UNCLOAKED
+            && (idObject != NativeMethods.OBJID_WINDOW || idChild != 0))
+        {
+            return;
+        }
+
         RaiseRefresh();
         if (!_disposed)
         {
-            // Catch delayed Shell_TrayWnd Z-order raises after Alt+Tab or taskbar clicks
-            _zOrderSettleRemaining = 2;
+            // Catch delayed Shell_TrayWnd Z-order raises after Alt+Tab, Start Menu, or taskbar clicks
+            _zOrderSettleRemaining = 4;
             _zOrderSettleTimer.Stop();
             _zOrderSettleTimer.Start();
         }
@@ -609,6 +675,12 @@ public sealed class TaskbarTracker : IDisposable
         {
             NativeMethods.UnhookWinEvent(_minimizeEndHook);
             _minimizeEndHook = IntPtr.Zero;
+        }
+
+        if (_cloakHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWinEvent(_cloakHook);
+            _cloakHook = IntPtr.Zero;
         }
     }
 }

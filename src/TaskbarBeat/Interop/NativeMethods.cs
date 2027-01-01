@@ -25,6 +25,9 @@ internal static class NativeMethods
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_SYSTEM_SWITCHEND = 0x0015;
     public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+    public const uint EVENT_OBJECT_CLOAKED = 0x8017;
+    public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
+    public const int OBJID_WINDOW = 0;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
 
@@ -161,6 +164,18 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowBand(IntPtr hWnd, out uint pdwBand);
+
+    public static bool TryGetWindowBand(IntPtr hwnd, out uint band)
+    {
+        band = 0;
+        if (hwnd == IntPtr.Zero) return false;
+        try { return GetWindowBand(hwnd, out band); }
+        catch { return false; }
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -299,6 +314,12 @@ internal static class NativeMethods
     {
         if (candidate == IntPtr.Zero || reference == IntPtr.Zero) return true;
         if (!HasTopmostStyle(candidate)) return false;
+
+        if (TryGetWindowBand(candidate, out uint candBand) && TryGetWindowBand(reference, out uint refBand))
+        {
+            if (refBand > candBand) return false;
+            if (candBand > refBand) return true;
+        }
 
         IntPtr current = candidate;
         for (int i = 0; i < 512; i++)

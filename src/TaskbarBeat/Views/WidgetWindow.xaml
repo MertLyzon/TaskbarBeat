@@ -118,7 +118,7 @@
                 </Grid>
 
                 <!-- Track Title & Artist (with smooth marquee overflow support) -->
-                <Grid x:Name="TextColumnGrid" Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True">
+                <Grid x:Name="TextColumnGrid" Grid.Column="1" VerticalAlignment="Center" ClipToBounds="True" SizeChanged="TextColumnGrid_SizeChanged">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -181,7 +181,7 @@
                     Grid.Row="0"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Stretch"
-                    Padding="18,0,6,0"
+                    Padding="6,0,4,0"
                     Opacity="0"
                     IsHitTestVisible="False">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

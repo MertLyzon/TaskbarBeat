@@ -21,6 +21,10 @@ public partial class WidgetWindow : Window
     private static readonly SolidColorBrush GlassHoverDarkBrush = CreateFrozenBrush(Color.FromArgb(0xD0, 0x26, 0x26, 0x2B));
     private static readonly SolidColorBrush GlassIdleLightBrush = CreateFrozenBrush(Color.FromArgb(0xB8, 0xF6, 0xF6, 0xFA));
     private static readonly SolidColorBrush GlassHoverLightBrush = CreateFrozenBrush(Color.FromArgb(0xDC, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlassControlsDarkBg = CreateFrozenBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlassControlsDarkBorder = CreateFrozenBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlassControlsLightBg = CreateFrozenBrush(Color.FromArgb(0x70, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlassControlsLightBorder = CreateFrozenBrush(Color.FromArgb(0x1C, 0x00, 0x00, 0x00));
 
     private readonly MediaService _mediaService;
     private readonly SettingsService _settingsService;
@@ -60,6 +64,8 @@ public partial class WidgetWindow : Window
     private bool _isManuallyHidden;
     private bool _settingsPreviewActive;
     private bool _shouldBeVisible;
+    private int _consecutiveBehindTaskbarCount;
+    private bool _isSuppressedBehindTaskbar;
     private int _animationToken;
     private string _lastMarqueeKey = string.Empty;
     private string _lastPaletteKey = string.Empty;
@@ -133,6 +139,8 @@ public partial class WidgetWindow : Window
     public TaskbarPlacement LastOwnPlacement => _lastOwnPlacement;
     internal Border RootBorderElement => RootBorder;
     internal Border HoverOverlayElement => HoverControlsOverlay;
+    internal Grid TextColumnElement => TextColumnGrid;
+    internal Canvas VisualizerCanvasElement => VisualizerCanvas;
 
     internal void ApplyMediaForTest(MediaSessionInfo info)
     {
@@ -162,6 +170,7 @@ public partial class WidgetWindow : Window
     private void SetHoverControlsVisible(bool visible, bool animate)
     {
         HoverControlsOverlay.IsHitTestVisible = visible;
+        UpdateTextHoverMask(visible);
         double target = visible ? 1.0 : 0.0;
 
         if (!animate)
@@ -173,6 +182,114 @@ public partial class WidgetWindow : Window
 
         var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(visible ? 140 : 160));
         HoverControlsOverlay.BeginAnimation(OpacityProperty, anim);
+    }
+
+    private void UpdateTextHoverMask(bool visible)
+    {
+        if (!visible)
+        {
+            TextColumnGrid.OpacityMask = null;
+            VisualizerCanvas.OpacityMask = null;
+            return;
+        }
+
+        double textW = TextColumnGrid.ActualWidth > 20 ? TextColumnGrid.ActualWidth : 170.0;
+        double controlsW = HoverControlsOverlay.ActualWidth > 20 ? HoverControlsOverlay.ActualWidth : 82.0;
+        double fadeEnd = Math.Clamp((textW - controlsW) / textW, 0.06, 0.72);
+        double fadeStart = Math.Max(0.0, fadeEnd - 0.16);
+
+        var textMask = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5)
+        };
+        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
+        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), fadeStart));
+        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), fadeEnd));
+        textMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x00, 0x00, 0x00), 1.0));
+        textMask.Freeze();
+        TextColumnGrid.OpacityMask = textMask;
+
+        var visMask = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5)
+        };
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.0));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, 0x00, 0x00, 0x00), 0.55));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 0.78));
+        visMask.GradientStops.Add(new GradientStop(Color.FromArgb(0x40, 0x00, 0x00, 0x00), 1.0));
+        visMask.Freeze();
+        VisualizerCanvas.OpacityMask = visMask;
+    }
+
+    private void TextColumnGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (HoverControlsOverlay.IsHitTestVisible)
+        {
+            UpdateTextHoverMask(visible: true);
+        }
+    }
+
+    private void ApplyHoverOverlayStyle(TaskbarWidgetStyle style, WidgetPalette palette)
+    {
+        switch (style)
+        {
+            case TaskbarWidgetStyle.Seamless:
+                HoverControlsOverlay.Background = Brushes.Transparent;
+                HoverControlsOverlay.BorderBrush = Brushes.Transparent;
+                HoverControlsOverlay.BorderThickness = new Thickness(0);
+                HoverControlsOverlay.CornerRadius = new CornerRadius(0);
+                HoverControlsOverlay.Margin = new Thickness(0);
+                HoverControlsOverlay.Padding = new Thickness(6, 0, 4, 0);
+                break;
+
+            case TaskbarWidgetStyle.GlassPill:
+                HoverControlsOverlay.Background = palette.IsDark ? GlassControlsDarkBg : GlassControlsLightBg;
+                HoverControlsOverlay.BorderBrush = palette.IsDark ? GlassControlsDarkBorder : GlassControlsLightBorder;
+                HoverControlsOverlay.BorderThickness = new Thickness(1);
+                HoverControlsOverlay.CornerRadius = new CornerRadius(6);
+                HoverControlsOverlay.Margin = new Thickness(0, 3, 4, 3);
+                HoverControlsOverlay.Padding = new Thickness(3, 0, 3, 0);
+                break;
+
+            default:
+                var grad = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0.5),
+                    EndPoint = new Point(1, 0.5)
+                };
+                Color c = palette.HoverSurfaceBrush.Color;
+                grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 0.0));
+                grad.GradientStops.Add(new GradientStop(c, 0.22));
+                grad.GradientStops.Add(new GradientStop(c, 1.0));
+                grad.Freeze();
+                HoverControlsOverlay.Background = grad;
+                HoverControlsOverlay.BorderBrush = Brushes.Transparent;
+                HoverControlsOverlay.BorderThickness = new Thickness(0);
+                HoverControlsOverlay.CornerRadius = new CornerRadius(0, 7, 7, 0);
+                HoverControlsOverlay.Margin = new Thickness(0);
+                HoverControlsOverlay.Padding = new Thickness(12, 0, 5, 0);
+                break;
+        }
+    }
+
+    private void UpdateAmbientWash(AppSettings settings, bool isDark, Color accent, bool hovered)
+    {
+        var wash = new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.08, 0.5),
+            Center = new Point(0.08, 0.5),
+            RadiusX = 0.55,
+            RadiusY = 1.2
+        };
+        byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !hovered
+            ? (byte)0x00
+            : (isDark ? (byte)0x26 : (byte)0x1A);
+        wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
+        wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
+        wash.Freeze();
+        AmbientWash.Background = wash;
     }
 
     public void SetManuallyHidden(bool hidden)
@@ -501,21 +618,6 @@ public partial class WidgetWindow : Window
 
             ApplySurfaceStyle(settings, isDark, hovered: _isHovered);
 
-            var wash = new RadialGradientBrush
-            {
-                GradientOrigin = new Point(0.08, 0.5),
-                Center = new Point(0.08, 0.5),
-                RadiusX = 0.55,
-                RadiusY = 1.2
-            };
-            byte washAlpha = settings.WidgetStyle == TaskbarWidgetStyle.Seamless && !_isHovered
-                ? (byte)0x00
-                : (isDark ? (byte)0x26 : (byte)0x1A);
-            wash.GradientStops.Add(new GradientStop(Color.FromArgb(washAlpha, accent.R, accent.G, accent.B), 0));
-            wash.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 1));
-            wash.Freeze();
-            AmbientWash.Background = wash;
-
             TitleText.Foreground = _currentPalette.PrimaryTextBrush;
             ArtistText.Foreground = _currentPalette.SecondaryTextBrush;
             ArtBorder.Background = _currentPalette.ArtFallbackBrush;
@@ -528,17 +630,7 @@ public partial class WidgetWindow : Window
             ProgressTrack.Background = _currentPalette.ProgressTrackBrush;
             ProgressFill.Background = _currentPalette.AccentBrush;
 
-            var grad = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0.5),
-                EndPoint = new Point(1, 0.5)
-            };
-            Color backdrop = _currentPalette.ControlsBackdropBrush.Color;
-            grad.GradientStops.Add(new GradientStop(Color.FromArgb(0, backdrop.R, backdrop.G, backdrop.B), 0.0));
-            grad.GradientStops.Add(new GradientStop(backdrop, 0.24));
-            grad.GradientStops.Add(new GradientStop(backdrop, 1.0));
-            grad.Freeze();
-            HoverControlsOverlay.Background = grad;
+            ApplyHoverOverlayStyle(settings.WidgetStyle, _currentPalette);
 
             ApplyButtonTheme(HoverPrevBtn);
             ApplyButtonTheme(HoverPlayPauseBtn);
@@ -602,6 +694,8 @@ public partial class WidgetWindow : Window
                 RootBorder.BorderBrush = hovered ? _currentPalette.HoverBorderBrush : _currentPalette.BorderBrush;
                 break;
         }
+
+        UpdateAmbientWash(settings, isDark, _currentPalette.AccentColor, hovered);
     }
 
     private void SyncProgressTimer()
@@ -719,46 +813,83 @@ public partial class WidgetWindow : Window
                 Visibility = Visibility.Visible;
             }
 
-            _taskbarTracker.ApplyPlacement(_hwnd, placement, forceTopmostPulse);
-
-            if (!_shouldBeVisible)
+            bool isAboveTaskbar = _taskbarTracker.ApplyPlacement(_hwnd, placement, forceTopmostPulse);
+            if (isAboveTaskbar)
             {
-                _shouldBeVisible = true;
-                AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
-                SyncProgressTimer();
-                SyncVisualizerTimer();
-                if (_currentMedia.HasSession && _currentMedia.IsPlaying)
-                {
-                    _eqStoryboard?.Begin(this, isControllable: true);
-                }
-                if (_settingsService.Current.ScrollLongText && _currentMedia.HasSession)
-                {
-                    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
-                }
+                _consecutiveBehindTaskbarCount = 0;
+            }
+            else
+            {
+                _consecutiveBehindTaskbarCount++;
             }
 
-            WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
-            if (cursorOverSlot && !_isHovered)
+            bool shellOverlayActive = !isAboveTaskbar
+                                      && _taskbarTracker.IsShellOverlayForegroundForTaskbar(placement.TargetTaskbarHwnd);
+            bool suppressBehindTaskbar = TaskbarTracker.ShouldSuppressBehindTaskbar(
+                isAboveTaskbar,
+                shellOverlayActive,
+                _consecutiveBehindTaskbarCount);
+
+            if (suppressBehindTaskbar)
             {
-                _isHovered = true;
-                _hoverForcedByCursorWake = true;
-                _lastInteractionUtc = DateTime.UtcNow;
-                ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: true);
-                if (settings.ControlMode == ControlDisplayMode.OnHover
-                    && activeLayout != WidgetLayoutStyle.ArtOnly
-                    && (_currentMedia.HasSession || _settingsPreviewActive))
+                if (!_isSuppressedBehindTaskbar)
                 {
-                    SetHoverControlsVisible(visible: true, animate: true);
+                    _isSuppressedBehindTaskbar = true;
+                    _isHovered = false;
+                    _hoverForcedByCursorWake = false;
+                    SetHoverControlsVisible(visible: false, animate: false);
+                    IsHitTestVisible = false;
+                    AnimateRootOpacity(0.0, 110, collapseWhenDone: false);
                 }
             }
-            else if (_hoverForcedByCursorWake && !cursorOverSlot && !IsMouseOver)
+            else
             {
-                _hoverForcedByCursorWake = false;
-                _isHovered = false;
-                ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: false);
-                if (settings.ControlMode == ControlDisplayMode.OnHover)
+                if (_isSuppressedBehindTaskbar)
                 {
-                    SetHoverControlsVisible(visible: false, animate: true);
+                    _isSuppressedBehindTaskbar = false;
+                    IsHitTestVisible = true;
+                    AnimateRootOpacity(1.0, 140, collapseWhenDone: false);
+                }
+
+                if (!_shouldBeVisible)
+                {
+                    _shouldBeVisible = true;
+                    AnimateRootOpacity(1.0, 170, collapseWhenDone: false);
+                    SyncProgressTimer();
+                    SyncVisualizerTimer();
+                    if (_currentMedia.HasSession && _currentMedia.IsPlaying)
+                    {
+                        _eqStoryboard?.Begin(this, isControllable: true);
+                    }
+                    if (_settingsService.Current.ScrollLongText && _currentMedia.HasSession)
+                    {
+                        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
+                    }
+                }
+
+                WidgetLayoutStyle activeLayout = _effectiveLayoutOverride ?? settings.WidgetLayout;
+                if (cursorOverSlot && !_isHovered)
+                {
+                    _isHovered = true;
+                    _hoverForcedByCursorWake = true;
+                    _lastInteractionUtc = DateTime.UtcNow;
+                    ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: true);
+                    if (settings.ControlMode == ControlDisplayMode.OnHover
+                        && activeLayout != WidgetLayoutStyle.ArtOnly
+                        && (_currentMedia.HasSession || _settingsPreviewActive))
+                    {
+                        SetHoverControlsVisible(visible: true, animate: true);
+                    }
+                }
+                else if (_hoverForcedByCursorWake && !cursorOverSlot && !IsMouseOver)
+                {
+                    _hoverForcedByCursorWake = false;
+                    _isHovered = false;
+                    ApplySurfaceStyle(settings, _currentPalette.IsDark, hovered: false);
+                    if (settings.ControlMode == ControlDisplayMode.OnHover)
+                    {
+                        SetHoverControlsVisible(visible: false, animate: true);
+                    }
                 }
             }
         }
@@ -775,6 +906,9 @@ public partial class WidgetWindow : Window
         if (!_shouldBeVisible && Visibility != Visibility.Visible) return;
         _shouldBeVisible = false;
         _hoverForcedByCursorWake = false;
+        _isSuppressedBehindTaskbar = false;
+        _consecutiveBehindTaskbarCount = 0;
+        IsHitTestVisible = true;
         _taskbarTracker.UpdateWindowPollingState(_hwnd, _currentMedia.HasSession && _currentMedia.HasTitle);
         SyncProgressTimer();
         SyncVisualizerTimer();
@@ -893,7 +1027,7 @@ public partial class WidgetWindow : Window
         ApplySurfaceStyle(_settingsService.Current, _currentPalette.IsDark, hovered: true);
 
         if (_settingsService.Current.ControlMode == ControlDisplayMode.OnHover
-            && _settingsService.Current.WidgetLayout != WidgetLayoutStyle.ArtOnly
+            && (_effectiveLayoutOverride ?? _settingsService.Current.WidgetLayout) != WidgetLayoutStyle.ArtOnly
             && (_currentMedia.HasSession || _settingsPreviewActive))
         {
             SetHoverControlsVisible(visible: true, animate: true);
