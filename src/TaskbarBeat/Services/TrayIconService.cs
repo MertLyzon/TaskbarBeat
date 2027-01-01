@@ -14,6 +14,7 @@ public sealed class TrayIconService : IDisposable
     private readonly ToolStripMenuItem _prevItem;
     private readonly ToolStripMenuItem _nextItem;
     private readonly ToolStripMenuItem _toggleVisibilityItem;
+    private readonly ToolStripMenuItem _taskbarLyricsItem;
     private readonly ToolStripMenuItem _settingsItem;
     private readonly ToolStripMenuItem _startupItem;
     private readonly ToolStripMenuItem _exitItem;
@@ -24,6 +25,7 @@ public sealed class TrayIconService : IDisposable
     public event EventHandler? PreviousRequested;
     public event EventHandler? NextRequested;
     public event EventHandler? ToggleVisibilityRequested;
+    public event EventHandler? ToggleTaskbarLyricsRequested;
     public event EventHandler? SettingsRequested;
     public event EventHandler? ToggleStartupRequested;
     public event EventHandler? ExitRequested;
@@ -42,6 +44,7 @@ public sealed class TrayIconService : IDisposable
         _prevItem = new ToolStripMenuItem("Önceki", null, (_, _) => PreviousRequested?.Invoke(this, EventArgs.Empty));
         _nextItem = new ToolStripMenuItem("Sonraki", null, (_, _) => NextRequested?.Invoke(this, EventArgs.Empty));
         _toggleVisibilityItem = new ToolStripMenuItem("Widget'ı Gizle", null, (_, _) => ToggleVisibilityRequested?.Invoke(this, EventArgs.Empty));
+        _taskbarLyricsItem = new ToolStripMenuItem("Görev Çubuğunda Şarkı Sözü", null, (_, _) => ToggleTaskbarLyricsRequested?.Invoke(this, EventArgs.Empty));
         _settingsItem = new ToolStripMenuItem("Ayarlar...", null, (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
         _startupItem = new ToolStripMenuItem("Windows ile başlat", null, (_, _) => ToggleStartupRequested?.Invoke(this, EventArgs.Empty));
         _exitItem = new ToolStripMenuItem("Çıkış", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
@@ -53,6 +56,7 @@ public sealed class TrayIconService : IDisposable
         menu.Items.Add(_nextItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_toggleVisibilityItem);
+        menu.Items.Add(_taskbarLyricsItem);
         menu.Items.Add(_settingsItem);
         menu.Items.Add(_startupItem);
         menu.Items.Add(new ToolStripSeparator());
@@ -99,6 +103,9 @@ public sealed class TrayIconService : IDisposable
         _toggleVisibilityItem.Text = isManuallyHidden
             ? (tr ? "Widget'ı Göster" : "Show Widget")
             : (tr ? "Widget'ı Gizle" : "Hide Widget");
+
+        _taskbarLyricsItem.Text = tr ? "Görev Çubuğunda Şarkı Sözü" : "Show Lyrics on Taskbar";
+        _taskbarLyricsItem.Checked = settings.EnableSyncedLyrics && settings.ShowLyricsOnTaskbar;
 
         _settingsItem.Text = tr ? "Ayarlar..." : "Settings...";
         _startupItem.Text = tr ? "Windows ile başlat" : "Start with Windows";

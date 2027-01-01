@@ -24,10 +24,10 @@ public partial class SettingsWindow : Window
         new(1, "Çoklu Ekran ve Profiller", "Multi-Monitor & Display Profiles", "ekran monitor display profil profile hizalama alignment left right"),
         new(1, "Widget Stili ve Yerleşim", "Widget Style & Layout Cards", "stil style seamless şeffaf glass cam solid kart card layout standard compact tek satır artonly simge icon"),
         new(1, "Oynatma Tuşları / Genişlik / Boşluk", "Controls / Width / Offsets", "tuş control hover genişlik width offset dikey vertical progress ilerleme marquee kaydır animasyon animation"),
-        new(1, "Tam Ekran Gizleme ve Görev Çubuğu Sözleri", "Fullscreen Hide & Taskbar Lyrics", "tam ekran fullscreen gizle hide söz lyrics taskbar"),
+        new(1, "Tam Ekran Gizleme ve Görev Çubuğu Sözleri", "Fullscreen Hide & Taskbar Lyrics", "tam ekran fullscreen gizle hide söz lyrics lyric şarkı sözü sistem tepsisi taskbar"),
         new(2, "Yüzer Pencere ve Mini Mod", "Floating Window & Compact Mini-Float", "yüzer floating mini compact opaklık opacity medya tuşu media key"),
         new(2, "Karıştır / Tekrar / Ses / Kısayol", "Shuffle / Repeat / Volume / Hotkeys", "shuffle karıştır repeat tekrar volume ses app uygulama hotkey kısayol"),
-        new(2, "Canlı Şarkı Sözleri ve Çalma Geçmişi", "Synced Lyrics & Playback History", "lyrics söz lrclib geçmiş history son çalınan clear temizle"),
+        new(2, "Canlı Şarkı Sözleri ve Çalma Geçmişi", "Synced Lyrics & Playback History", "lyrics lyric söz şarkı sözü sistem tepsisi lrclib geçmiş history son çalınan clear temizle"),
         new(3, "Canlı Ses Görselleştirici", "Live Audio Visualizer", "visualizer görselleştirici spektrum spectrum wasapi bars mirror glow hassasiyet sensitivity"),
         new(4, "Kilit Tuşları ve Ses OSD", "Lock Keys & Volume OSD", "osd caps num scroll lock ses volume konum position"),
         new(5, "Uygulama Filtresi (Yok Sayma Listesi)", "App Filter (Ignore List)", "filtre filter ignore yok say chrome edge spotify vlc firefox brave")
@@ -52,6 +52,7 @@ public partial class SettingsWindow : Window
 
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
     private bool _loading = true;
+    private bool _savingFromSelf;
     private string? _selectedProfileDevice;
     private TaskbarWidgetStyle _selectedWidgetStyle = TaskbarWidgetStyle.Seamless;
     private WidgetLayoutStyle _selectedWidgetLayout = WidgetLayoutStyle.Standard;
@@ -59,6 +60,8 @@ public partial class SettingsWindow : Window
 
     internal ComboBox ProfileScopeComboForTest => ProfileScopeCombo;
     internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
+    internal System.Windows.Controls.CheckBox ChkTaskbarLyricsForTest => ChkTaskbarLyrics;
+    internal System.Windows.Controls.CheckBox ChkSyncedLyricsForTest => ChkSyncedLyrics;
     internal TextBox SearchBoxForTest => SettingsSearchBox;
     internal RadioButton CardStyleSolidForTest => CardStyleSolid;
     internal RadioButton CardLayoutArtOnlyForTest => CardLayoutArtOnly;
@@ -115,8 +118,11 @@ public partial class SettingsWindow : Window
         _taskbarTracker = taskbarTracker ?? new TaskbarTracker();
         BuildAccentSwatchRow();
 
+        _settingsService.SettingsChanged += OnExternalSettingsChanged;
+
         Closed += (_, _) =>
         {
+            _settingsService.SettingsChanged -= OnExternalSettingsChanged;
             _settingsService.FlushPendingSave();
             if (_ownsTracker)
             {
@@ -742,6 +748,21 @@ public partial class SettingsWindow : Window
         _loading = false;
     }
 
+    private void OnExternalSettingsChanged(object? sender, AppSettings s)
+    {
+        if (_savingFromSelf) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_loading) return;
+            _loading = true;
+            ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
+            ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
+            ChkAutoStart.IsChecked = s.StartWithWindows;
+            UpdateControlAvailability(s);
+            _loading = false;
+        });
+    }
+
     private void UpdateControlAvailability(AppSettings s)
     {
         bool floating = s.IsFloatingMode;
@@ -762,6 +783,15 @@ public partial class SettingsWindow : Window
         VisualizerSensSlider.IsEnabled = s.EnableVisualizer;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
+        ChkTaskbarLyrics.IsEnabled = !floating && s.EnableSyncedLyrics;
+        bool tr = s.Language == AppLanguage.Turkish;
+        ChkTaskbarLyrics.ToolTip = s.EnableSyncedLyrics
+            ? (tr
+                ? "Standart (2 satır) yerleşimde sanatçı satırında canlı şarkı sözünü gösterir."
+                : "Displays the live lyric line on the artist row in Standard (2-line) layout.")
+            : (tr
+                ? "Önce Medya Kartı sayfasından canlı şarkı sözlerini (LRCLIB) etkinleştirin."
+                : "Enable live synced lyrics (LRCLIB) on the Media Flyout page first.");
         if (CardStyleSeamless is not null) CardStyleSeamless.IsEnabled = layoutEditable;
         if (CardStyleGlass is not null) CardStyleGlass.IsEnabled = layoutEditable;
         if (CardStyleSolid is not null) CardStyleSolid.IsEnabled = layoutEditable;
@@ -1052,13 +1082,21 @@ public partial class SettingsWindow : Window
 
         SyncVisualOptionCards(chosenStyle, chosenLayout);
         UpdateControlAvailability(updated);
-        if (liveDebounce)
+        try
         {
-            _settingsService.SaveLive(updated);
+            _savingFromSelf = true;
+            if (liveDebounce)
+            {
+                _settingsService.SaveLive(updated);
+            }
+            else
+            {
+                _settingsService.Save(updated);
+            }
         }
-        else
+        finally
         {
-            _settingsService.Save(updated);
+            _savingFromSelf = false;
         }
     }
 

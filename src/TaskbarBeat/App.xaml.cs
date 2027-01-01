@@ -112,6 +112,15 @@ public partial class App : Application
             _trayIconService.PreviousRequested += async (_, _) => await _mediaService.PreviousAsync();
             _trayIconService.NextRequested += async (_, _) => await _mediaService.NextAsync();
             _trayIconService.ToggleVisibilityRequested += (_, _) => ToggleManualVisibility();
+            _trayIconService.ToggleTaskbarLyricsRequested += (_, _) =>
+            {
+                _settingsService.Update(s =>
+                {
+                    bool enable = !(s.EnableSyncedLyrics && s.ShowLyricsOnTaskbar);
+                    s.ShowLyricsOnTaskbar = enable;
+                    if (enable) s.EnableSyncedLyrics = true;
+                });
+            };
             _trayIconService.SettingsRequested += (_, _) => OpenSettings();
             _trayIconService.ToggleStartupRequested += (_, _) =>
             {
@@ -318,12 +327,16 @@ public partial class App : Application
 
     private void MaybeFetchLyrics(MediaSessionInfo media, AppSettings settings)
     {
-        if ((!settings.EnableSyncedLyrics && !settings.ShowLyricsOnTaskbar) || !media.HasSession || !media.HasTitle)
+        if (!settings.EnableSyncedLyrics || !media.HasSession || !media.HasTitle)
         {
+            _lyricsCts?.Cancel();
+            _lyricsCts?.Dispose();
+            _lyricsCts = null;
+            _lastLyricsTrackKey = string.Empty;
+
             if (_currentLyrics.Count > 0)
             {
                 _currentLyrics = Array.Empty<LyricLine>();
-                _lastLyricsTrackKey = string.Empty;
                 _flyoutWindow?.SetLyrics(_currentLyrics);
                 foreach (var w in _widgetWindows) w.SetLyrics(_currentLyrics);
             }
@@ -341,6 +354,13 @@ public partial class App : Application
         _lyricsCts?.Dispose();
         var cts = new CancellationTokenSource();
         _lyricsCts = cts;
+
+        if (_currentLyrics.Count > 0)
+        {
+            _currentLyrics = Array.Empty<LyricLine>();
+            _flyoutWindow?.SetLyrics(_currentLyrics);
+            foreach (var w in _widgetWindows) w.SetLyrics(_currentLyrics);
+        }
 
         _ = Task.Run(async () =>
         {

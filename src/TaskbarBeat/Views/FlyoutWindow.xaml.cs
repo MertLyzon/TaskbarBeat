@@ -212,6 +212,7 @@ public partial class FlyoutWindow : Window
     public void SetLyrics(IReadOnlyList<LyricLine> lines)
     {
         _syncedLyrics = lines ?? Array.Empty<LyricLine>();
+        _lastLyricCurr = string.Empty;
         UpdateLyricsView();
     }
 
@@ -219,6 +220,7 @@ public partial class FlyoutWindow : Window
     internal Border SourceSegmentElement => SourceSegmentBorder;
     internal Border CardBorderElement => CardBorder;
     internal Button LyricsToggleButtonElement => LyricsToggleBtn;
+    internal Border LyricsPanelElement => LyricsPanel;
     internal Border HistoryPanelElement => HistoryPanel;
     internal bool IsCompactFloatingForTest => _isCompactFloating;
 
@@ -772,6 +774,7 @@ public partial class FlyoutWindow : Window
             PlayPauseGlyph.Text = "\uE768";
             CompactPlayPauseGlyph.Text = "\uE768";
             SyncVisualizerTimer();
+            UpdateLyricsView();
             return;
         }
 
@@ -855,6 +858,7 @@ public partial class FlyoutWindow : Window
 
         if (_showHistoryPanel) RebuildHistoryPanel();
         UpdateTimeline();
+        UpdateLyricsView();
         SyncVisualizerTimer();
     }
 

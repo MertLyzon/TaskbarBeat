@@ -46,6 +46,7 @@
                 <Separator x:Name="CtxResetProfileSep" Style="{StaticResource FluentMenuSeparator}" Visibility="Collapsed" />
                 <MenuItem x:Name="CtxResetMonitorProfile" Style="{StaticResource FluentMenuItem}" Header="Ortak Varsayılana Dön" Click="CtxResetMonitorProfile_Click" Visibility="Collapsed" />
             </MenuItem>
+            <MenuItem x:Name="CtxTaskbarLyrics" Style="{StaticResource FluentMenuItem}" Header="Görev Çubuğunda Şarkı Sözü" IsCheckable="True" Click="CtxTaskbarLyrics_Click" />
             <MenuItem x:Name="CtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="CtxOpenApp_Click" />
             <MenuItem x:Name="CtxDetach" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="CtxDetach_Click" />
             <Separator Style="{StaticResource FluentMenuSeparator}" />

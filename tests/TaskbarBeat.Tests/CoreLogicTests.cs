@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using TaskbarBeat.Models;
 using TaskbarBeat.Services;
 using TaskbarBeat.Views;
@@ -2939,6 +2940,373 @@ public sealed class CoreLogicTests
                 Assert.Equal(WidgetLayoutStyle.ArtOnly, reloaded.Current.WidgetLayout);
                 Assert.Equal(AccentColorMode.Fixed, reloaded.Current.AccentMode);
                 Assert.Equal(ThemeService.AccentPresets[1].Hex, reloaded.Current.CustomAccentHex);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static void FlushDispatcher()
+    {
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+    }
+
+    [Fact]
+    public void WidgetWindow_TaskbarLyrics_RespectsToggleMasterSwitchProgressBarOffAndSeekBack()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LyricsWidget_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widget.Show();
+
+                IReadOnlyList<LyricLine> lyrics =
+                [
+                    new LyricLine(TimeSpan.FromSeconds(10), "Line 1"),
+                    new LyricLine(TimeSpan.FromSeconds(20), "Line 2")
+                ];
+
+                MediaSessionInfo MakeMedia(TimeSpan pos, bool playing = true) => MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Midnight City",
+                    Artist = "M83",
+                    IsPlaying = playing,
+                    Position = pos,
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.FromMinutes(3),
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    PlaybackRate = 1.0
+                };
+
+                // 1. ShowLyricsOnTaskbar = false -> Artist shown even when lyrics loaded
+                settings.Update(s =>
+                {
+                    s.EnableSyncedLyrics = true;
+                    s.ShowLyricsOnTaskbar = false;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                });
+                widget.SetLyrics(lyrics);
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(12)));
+                FlushDispatcher();
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                // 2. ShowLyricsOnTaskbar = true + EnableSyncedLyrics = false -> Master switch enforced
+                settings.Update(s =>
+                {
+                    s.EnableSyncedLyrics = false;
+                    s.ShowLyricsOnTaskbar = true;
+                });
+                FlushDispatcher();
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                // 3. Both enabled + ShowProgressBar = false -> still updates lyrics on tick & seek-back reverts
+                settings.Update(s =>
+                {
+                    s.EnableSyncedLyrics = true;
+                    s.ShowLyricsOnTaskbar = true;
+                    s.ShowProgressBar = false;
+                });
+                FlushDispatcher();
+                Assert.Equal("♪ Line 1", widget.ArtistTextElement.Text);
+                Assert.Equal(Visibility.Collapsed, widget.ProgressHostElement.Visibility);
+
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(22)));
+                widget.UpdateProgressBarForTest();
+                Assert.Equal("♪ Line 2", widget.ArtistTextElement.Text);
+
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(3)));
+                widget.UpdateProgressBarForTest();
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                // 4. Advance back into lyric line, then toggle ShowLyricsOnTaskbar OFF live -> restores Artist
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(12)));
+                widget.UpdateProgressBarForTest();
+                Assert.Equal("♪ Line 1", widget.ArtistTextElement.Text);
+
+                settings.Update(s => s.ShowLyricsOnTaskbar = false);
+                FlushDispatcher();
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                // 5. Re-enable, then pause -> restores Artist immediately
+                settings.Update(s => s.ShowLyricsOnTaskbar = true);
+                FlushDispatcher();
+                Assert.Equal("♪ Line 1", widget.ArtistTextElement.Text);
+
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(12), playing: false));
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                // 6. Resume, then clear lyrics (track change) -> restores Artist immediately
+                widget.ApplyMediaForTest(MakeMedia(TimeSpan.FromSeconds(12), playing: true));
+                Assert.Equal("♪ Line 1", widget.ArtistTextElement.Text);
+
+                widget.SetLyrics(Array.Empty<LyricLine>());
+                Assert.Equal("M83", widget.ArtistTextElement.Text);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_TaskbarLyrics_ContextMenuToggleAndPerMonitorIsolation()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LyricsCtx_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.EnableSyncedLyrics = false;
+                    s.ShowLyricsOnTaskbar = false;
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                    {
+                        Enabled = true,
+                        WidgetLayout = WidgetLayoutStyle.ArtOnly
+                    });
+                    s.SetMonitorProfile(@"\\.\DISPLAY1", new MonitorWidgetProfile
+                    {
+                        Enabled = true,
+                        WidgetLayout = WidgetLayoutStyle.CompactSingleLine
+                    });
+                });
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widgetArtOnly = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, boundMonitorDevice: @"\\.\DISPLAY2")
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                var widgetCompact = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, boundMonitorDevice: @"\\.\DISPLAY1")
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                widgetArtOnly.Show();
+                widgetCompact.Show();
+
+                IReadOnlyList<LyricLine> lyrics = [new LyricLine(TimeSpan.FromSeconds(5), "Synced Line")];
+                var playing = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Song",
+                    Artist = "Artist",
+                    IsPlaying = true,
+                    Position = TimeSpan.FromSeconds(8),
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.FromMinutes(3),
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    PlaybackRate = 1.0
+                };
+
+                // Turning ON from OFF/OFF enables both ShowLyricsOnTaskbar and EnableSyncedLyrics
+                widgetArtOnly.ToggleTaskbarLyricsFromContextMenuForTest();
+                Assert.True(settings.Current.EnableSyncedLyrics);
+                Assert.True(settings.Current.ShowLyricsOnTaskbar);
+
+                // Turning OFF disables only ShowLyricsOnTaskbar while preserving EnableSyncedLyrics = true
+                widgetArtOnly.ToggleTaskbarLyricsFromContextMenuForTest();
+                Assert.True(settings.Current.EnableSyncedLyrics);
+                Assert.False(settings.Current.ShowLyricsOnTaskbar);
+
+                // Re-enable and verify persistence + per-monitor ArtOnly & CompactSingleLine isolation
+                widgetArtOnly.ToggleTaskbarLyricsFromContextMenuForTest();
+                widgetArtOnly.SetLyrics(lyrics);
+                widgetCompact.SetLyrics(lyrics);
+                widgetArtOnly.ApplyMediaForTest(playing);
+                widgetCompact.ApplyMediaForTest(playing);
+                FlushDispatcher();
+
+                widgetArtOnly.UpdateProgressBarForTest();
+                widgetCompact.UpdateProgressBarForTest();
+
+                Assert.Equal(Visibility.Collapsed, widgetArtOnly.TextColumnElement.Visibility);
+                var artistClip = Assert.IsAssignableFrom<FrameworkElement>(widgetCompact.ArtistTextElement.Parent);
+                Assert.Equal(Visibility.Collapsed, artistClip.Visibility);
+
+                settings.FlushPendingSave();
+                var reloaded = new SettingsService(filePath);
+                Assert.True(reloaded.Current.EnableSyncedLyrics);
+                Assert.True(reloaded.Current.ShowLyricsOnTaskbar);
+
+                widgetArtOnly.Close();
+                widgetCompact.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void FlyoutWindow_LyricsPanel_CollapsesWhenDisabledOrSessionEnds()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LyricsFlyout_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                settings.Update(s => s.EnableSyncedLyrics = true);
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var playingNoTimeline = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Track",
+                    Artist = "Artist",
+                    IsPlaying = true,
+                    Position = TimeSpan.FromSeconds(5),
+                    StartTime = TimeSpan.Zero,
+                    EndTime = TimeSpan.Zero,
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    PlaybackRate = 1.0
+                };
+
+                flyout.ApplyMediaForTest(playingNoTimeline);
+                flyout.SetLyrics([new LyricLine(TimeSpan.FromSeconds(1), "Hello world")]);
+                flyout.ToggleLyricsForTest();
+                Assert.Equal(Visibility.Visible, flyout.LyricsPanelElement.Visibility);
+                Assert.Equal(Visibility.Visible, flyout.LyricsToggleButtonElement.Visibility);
+
+                // Disabling EnableSyncedLyrics collapses both panel and toggle button immediately (even with invalid timeline)
+                settings.Update(s => s.EnableSyncedLyrics = false);
+                FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, flyout.LyricsPanelElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, flyout.LyricsToggleButtonElement.Visibility);
+
+                // Re-enabling shows panel again; ending media session collapses panel immediately
+                settings.Update(s => s.EnableSyncedLyrics = true);
+                FlushDispatcher();
+                Assert.Equal(Visibility.Visible, flyout.LyricsPanelElement.Visibility);
+
+                flyout.ApplyMediaForTest(MediaSessionInfo.Empty);
+                Assert.Equal(Visibility.Collapsed, flyout.LyricsPanelElement.Visibility);
+
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsWindow_TaskbarLyrics_AvailabilityExternalSyncAndSearch()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_LyricsSettings_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var sharedTracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.EnableSyncedLyrics = false;
+                    s.ShowLyricsOnTaskbar = true;
+                });
+
+                var window = new SettingsWindow(settings, [], ["Spotify"], taskbarTracker: sharedTracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                Assert.False(window.ChkTaskbarLyricsForTest.IsEnabled);
+
+                // Enable synced lyrics externally -> taskbar lyrics toggle becomes enabled
+                settings.Update(s => s.EnableSyncedLyrics = true);
+                FlushDispatcher();
+                Assert.True(window.ChkTaskbarLyricsForTest.IsEnabled);
+                Assert.True(window.ChkTaskbarLyricsForTest.IsChecked);
+
+                // External toggle OFF (e.g. from tray or context menu) syncs checkbox live
+                settings.Update(s => s.ShowLyricsOnTaskbar = false);
+                FlushDispatcher();
+                Assert.False(window.ChkTaskbarLyricsForTest.IsChecked);
+
+                // Modifying another setting in SettingsWindow must NOT revert ShowLyricsOnTaskbar back to true
+                window.SelectWidgetStyleForTest(TaskbarWidgetStyle.GlassPill);
+                Assert.False(settings.Current.ShowLyricsOnTaskbar);
+
+                // Bilingual search finds Taskbar Lyrics on Page 1
+                Assert.Contains(window.SearchSettingsForTest("sistem tepsisi"), r => r.PageIndex == 1);
+                Assert.Contains(window.SearchSettingsForTest("lyrics"), r => r.PageIndex == 1);
+
+                window.Close();
             });
         }
         finally

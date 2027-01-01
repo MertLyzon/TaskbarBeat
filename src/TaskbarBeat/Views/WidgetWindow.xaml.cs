@@ -159,7 +159,12 @@ public partial class WidgetWindow : Window
     internal StackPanel AlwaysControlsElement => AlwaysControlsPanel;
     internal Grid ProgressHostElement => ProgressHost;
     internal Canvas VisualizerCanvasElement => VisualizerCanvas;
+    internal TextBlock ArtistTextElement => ArtistText;
+    internal MenuItem CtxTaskbarLyricsElement => CtxTaskbarLyrics;
     internal string? BoundMonitorDevice => _boundMonitorDevice;
+
+    internal void UpdateProgressBarForTest() => UpdateProgressBar();
+    internal void ToggleTaskbarLyricsFromContextMenuForTest() => CtxTaskbarLyrics_Click(CtxTaskbarLyrics, new RoutedEventArgs());
 
     private AppSettings GetEffectiveSettings()
         => _settingsService.Current.ResolveForMonitor(_boundMonitorDevice ?? _lastOwnPlacement.DeviceName);
@@ -502,6 +507,7 @@ public partial class WidgetWindow : Window
             ArtFallbackIcon.Visibility = Visibility.Visible;
             EqBadge.Visibility = Visibility.Collapsed;
             _eqStoryboard?.Stop();
+            _lastLyricLine = string.Empty;
             SyncVisualizerTimer();
             UpdateProgressBar();
             return;
@@ -514,25 +520,15 @@ public partial class WidgetWindow : Window
                 : $"{info.Title} • {info.Artist}";
             TitleText.Text = combined;
             ArtistClip.Visibility = Visibility.Collapsed;
+            _lastLyricLine = string.Empty;
         }
         else
         {
             TitleText.Text = info.HasTitle ? info.Title : info.SourceDisplayName;
             ArtistClip.Visibility = Visibility.Visible;
-            ArtistText.Text = !string.IsNullOrWhiteSpace(info.Artist)
-                ? info.Artist
-                : info.SourceDisplayName;
-
-            if (settings.ShowLyricsOnTaskbar && info.IsPlaying && _syncedLyrics.Count > 0)
-            {
-                var snap = TimelineCalculator.Compute(
-                    info.Position, info.StartTime, info.EndTime, info.LastUpdatedTime, info.IsPlaying, info.PlaybackRate, DateTimeOffset.UtcNow);
-                var lw = LrcParser.GetWindowAt(_syncedLyrics, snap.Elapsed);
-                if (!string.IsNullOrWhiteSpace(lw.CurrentLine))
-                {
-                    ArtistText.Text = lw.CurrentLine;
-                }
-            }
+            string subtitle = ResolveTaskbarSubtitle(settings, activeLayout, info, precomputedElapsed: null, out bool showingLyric);
+            ArtistText.Text = subtitle;
+            _lastLyricLine = showingLyric ? subtitle : string.Empty;
         }
 
         bool isArtOnly = activeLayout == WidgetLayoutStyle.ArtOnly;
@@ -842,9 +838,56 @@ public partial class WidgetWindow : Window
         UpdateAmbientWash(settings, isDark, _currentPalette.AccentColor, hovered);
     }
 
+    private string ResolveTaskbarSubtitle(
+        AppSettings effective,
+        WidgetLayoutStyle activeLayout,
+        MediaSessionInfo info,
+        TimeSpan? precomputedElapsed,
+        out bool isShowingLyric)
+    {
+        string fallbackArtist = !string.IsNullOrWhiteSpace(info.Artist)
+            ? info.Artist
+            : info.SourceDisplayName;
+        isShowingLyric = false;
+
+        if (!effective.EnableSyncedLyrics
+            || !effective.ShowLyricsOnTaskbar
+            || activeLayout != WidgetLayoutStyle.Standard
+            || !info.HasSession
+            || !info.IsPlaying
+            || _syncedLyrics.Count == 0)
+        {
+            return fallbackArtist;
+        }
+
+        TimeSpan elapsed = precomputedElapsed ?? TimelineCalculator.Compute(
+            info.Position,
+            info.StartTime,
+            info.EndTime,
+            info.LastUpdatedTime,
+            info.IsPlaying,
+            info.PlaybackRate,
+            DateTimeOffset.UtcNow).Elapsed;
+
+        var lw = LrcParser.GetWindowAt(_syncedLyrics, elapsed);
+        if (!string.IsNullOrWhiteSpace(lw.CurrentLine))
+        {
+            isShowingLyric = true;
+            return $"♪ {lw.CurrentLine}";
+        }
+
+        return fallbackArtist;
+    }
+
     private void SyncProgressTimer()
     {
-        bool shouldTick = _shouldBeVisible && _currentMedia.HasSession && _currentMedia.IsPlaying;
+        var effective = GetEffectiveSettings();
+        bool needProgress = effective.ShowProgressBar;
+        bool needLyrics = effective.EnableSyncedLyrics
+                          && effective.ShowLyricsOnTaskbar
+                          && GetActiveLayout(effective) == WidgetLayoutStyle.Standard
+                          && _syncedLyrics.Count > 0;
+        bool shouldTick = _shouldBeVisible && _currentMedia.HasSession && _currentMedia.IsPlaying && (needProgress || needLyrics);
         if (shouldTick)
         {
             if (!_progressTimer.IsEnabled) _progressTimer.Start();
@@ -863,12 +906,14 @@ public partial class WidgetWindow : Window
 
     private void UpdateProgressBar()
     {
-        var settings = _settingsService.Current;
-        if (!settings.ShowProgressBar || !_currentMedia.HasSession)
+        if (!_currentMedia.HasSession)
         {
             ProgressHost.Visibility = Visibility.Collapsed;
             return;
         }
+
+        var effective = GetEffectiveSettings();
+        WidgetLayoutStyle activeLayout = GetActiveLayout(effective);
 
         var snapshot = TimelineCalculator.Compute(
             _currentMedia.Position,
@@ -879,34 +924,33 @@ public partial class WidgetWindow : Window
             _currentMedia.PlaybackRate,
             DateTimeOffset.UtcNow);
 
-        if (!snapshot.HasValidTimeline)
+        if (effective.ShowProgressBar && snapshot.HasValidTimeline)
         {
-            ProgressHost.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        ProgressHost.Visibility = Visibility.Visible;
-        double trackWidth = ProgressHost.ActualWidth;
-        if (trackWidth > 0)
-        {
-            double newWidth = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
-            if (Math.Abs(newWidth - _lastProgressWidth) >= 0.4)
+            ProgressHost.Visibility = Visibility.Visible;
+            double trackWidth = ProgressHost.ActualWidth;
+            if (trackWidth > 0)
             {
-                _lastProgressWidth = newWidth;
-                ProgressFill.Width = newWidth;
+                double newWidth = Math.Clamp(trackWidth * snapshot.Progress, 0, trackWidth);
+                if (Math.Abs(newWidth - _lastProgressWidth) >= 0.4)
+                {
+                    _lastProgressWidth = newWidth;
+                    ProgressFill.Width = newWidth;
+                }
             }
         }
-
-        if (settings.ShowLyricsOnTaskbar
-            && settings.WidgetLayout == WidgetLayoutStyle.Standard
-            && _currentMedia.IsPlaying
-            && _syncedLyrics.Count > 0)
+        else
         {
-            var lw = LrcParser.GetWindowAt(_syncedLyrics, snapshot.Elapsed);
-            if (!string.IsNullOrWhiteSpace(lw.CurrentLine) && !string.Equals(lw.CurrentLine, _lastLyricLine, StringComparison.Ordinal))
+            ProgressHost.Visibility = Visibility.Collapsed;
+        }
+
+        if (activeLayout == WidgetLayoutStyle.Standard && _currentMedia.HasTitle)
+        {
+            TimeSpan? elapsed = snapshot.HasValidTimeline ? snapshot.Elapsed : _currentMedia.Position;
+            string nextSubtitle = ResolveTaskbarSubtitle(effective, activeLayout, _currentMedia, elapsed, out bool showingLyric);
+            if (!string.Equals(ArtistText.Text, nextSubtitle, StringComparison.Ordinal))
             {
-                _lastLyricLine = lw.CurrentLine;
-                ArtistText.Text = lw.CurrentLine;
+                ArtistText.Text = nextSubtitle;
+                _lastLyricLine = showingLyric ? nextSubtitle : string.Empty;
                 _lastMarqueeKey = string.Empty;
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
             }
@@ -1334,8 +1378,21 @@ public partial class WidgetWindow : Window
         CtxResetProfileSep.Visibility = resetVis;
         CtxResetMonitorProfile.Visibility = resetVis;
 
+        CtxTaskbarLyrics.Header = tr ? "Görev Çubuğunda Şarkı Sözü" : "Taskbar Lyrics";
+        CtxTaskbarLyrics.IsChecked = _settingsService.Current.EnableSyncedLyrics && _settingsService.Current.ShowLyricsOnTaskbar;
+
         CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
         CtxExit.Header = tr ? "Çıkış" : "Exit";
+    }
+
+    private void CtxTaskbarLyrics_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Update(s =>
+        {
+            bool enable = !(s.EnableSyncedLyrics && s.ShowLyricsOnTaskbar);
+            s.ShowLyricsOnTaskbar = enable;
+            if (enable) s.EnableSyncedLyrics = true;
+        });
     }
 
     private void CtxDisplayStyle_Click(object sender, RoutedEventArgs e)
