@@ -334,13 +334,38 @@ public partial class App : Application
         _widgetWindows.Add(widget);
     }
 
+    internal static void SafeCancelAndClear(ref CancellationTokenSource? field)
+    {
+        var previous = Interlocked.Exchange(ref field, null);
+        if (previous is null) return;
+        try
+        {
+            previous.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed after task completion.
+        }
+    }
+
+    internal static void SafeReleaseAndDispose(ref CancellationTokenSource? field, CancellationTokenSource cts)
+    {
+        Interlocked.CompareExchange(ref field, null, cts);
+        try
+        {
+            cts.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Already disposed.
+        }
+    }
+
     private void MaybeFetchLyrics(MediaSessionInfo media, AppSettings settings)
     {
         if (!settings.EnableSyncedLyrics || !media.HasSession || !media.HasTitle)
         {
-            // Cancel only; the owning background task disposes its own CancellationTokenSource in finally.
-            _lyricsCts?.Cancel();
-            _lyricsCts = null;
+            SafeCancelAndClear(ref _lyricsCts);
             _lastLyricsTrackKey = string.Empty;
 
             if (_currentLyrics.Count > 0)
@@ -359,10 +384,10 @@ public partial class App : Application
         }
 
         _lastLyricsTrackKey = trackKey;
-        _lyricsCts?.Cancel();
+        SafeCancelAndClear(ref _lyricsCts);
         var cts = new CancellationTokenSource();
         CancellationToken token = cts.Token;
-        _lyricsCts = cts;
+        Volatile.Write(ref _lyricsCts, cts);
 
         if (_currentLyrics.Count > 0)
         {
@@ -396,7 +421,7 @@ public partial class App : Application
             }
             finally
             {
-                cts.Dispose();
+                SafeReleaseAndDispose(ref _lyricsCts, cts);
             }
         });
     }
@@ -673,9 +698,7 @@ public partial class App : Application
         foreach (var w in _widgetWindows) { try { w.Close(); } catch { } }
         _widgetWindows.Clear();
 
-        // Cancel only; the background fetch task owns disposal.
-        _lyricsCts?.Cancel();
-        _lyricsCts = null;
+        SafeCancelAndClear(ref _lyricsCts);
         _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
@@ -691,6 +714,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SafeCancelAndClear(ref _lyricsCts);
         _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();

@@ -4466,4 +4466,50 @@ public sealed class CoreLogicTests
             Assert.True(third.IsPrimaryInstance);
         });
     }
+
+    [Fact]
+    public async Task App_LyricsCancellation_RapidSwitchesAndCompletions_NeverThrowsObjectDisposedException()
+    {
+        CancellationTokenSource? shared = null;
+        var tasks = new List<Task>(100);
+
+        for (int i = 0; i < 100; i++)
+        {
+            // Simulate cancelling after a prior fetch completed and disposed its CTS.
+            App.SafeCancelAndClear(ref shared);
+
+            var cts = new CancellationTokenSource();
+            Volatile.Write(ref shared, cts);
+            bool completeFast = i % 2 == 0;
+
+            tasks.Add(Task.Run(async () =>
+            {
+                try
+                {
+                    if (!completeFast)
+                    {
+                        await Task.Delay(1, cts.Token);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                finally
+                {
+                    App.SafeReleaseAndDispose(ref shared, cts);
+                }
+            }));
+
+            if (completeFast)
+            {
+                await tasks[^1];
+                // Explicitly cancel after task already released & disposed cts (exact app.log bug scenario).
+                App.SafeCancelAndClear(ref shared);
+            }
+        }
+
+        await Task.WhenAll(tasks);
+        App.SafeCancelAndClear(ref shared);
+        Assert.Null(Volatile.Read(ref shared));
+    }
 }
