@@ -82,6 +82,8 @@ public partial class WidgetWindow : Window
     private int _consecutiveBehindTaskbarCount;
     private bool _isSuppressedBehindTaskbar;
     private int _animationToken;
+    private double _targetRootOpacity;
+    private bool _isOpacityAnimating;
     private string _lastMarqueeKey = string.Empty;
     private string _lastPaletteKey = string.Empty;
     private string _lastThumbnailKey = string.Empty;
@@ -89,6 +91,7 @@ public partial class WidgetWindow : Window
     private WidgetLayoutStyle? _layoutOverrideSource;
     private double _effectiveDisplayScale = 1.0;
     private double _lastAppliedScaleKey = -1;
+    private double _lastAppliedWidthDip = -1;
     private Storyboard? _eqStoryboard;
     private Storyboard? _titleMarquee;
     private Storyboard? _artistMarquee;
@@ -176,6 +179,16 @@ public partial class WidgetWindow : Window
     internal bool IsMenuMouseHookActiveForTest => _menuMouseHook != IntPtr.Zero;
     internal bool IsMenuWatchersActiveForTest => _menuMouseHook != IntPtr.Zero || _menuKeyboardHook != IntPtr.Zero;
     internal string? BoundMonitorDevice => _boundMonitorDevice;
+    internal double TargetRootOpacityForTest => _targetRootOpacity;
+    internal bool IsSuppressedBehindTaskbarForTest => _isSuppressedBehindTaskbar;
+    internal bool ShouldBeVisibleForTest => _shouldBeVisible;
+    internal MediaSessionInfo CurrentMediaForTest => _currentMedia;
+    internal void SimulateOpacityShowRecoveryForTest()
+    {
+        _shouldBeVisible = true;
+        Visibility = Visibility.Visible;
+        AnimateRootOpacity(1.0, 20, collapseWhenDone: false);
+    }
 
     internal void UpdateProgressBarForTest() => UpdateProgressBar();
     internal void ToggleTaskbarLyricsFromContextMenuForTest() => CtxTaskbarLyrics_Click(CtxTaskbarLyrics, new RoutedEventArgs());
@@ -212,7 +225,14 @@ public partial class WidgetWindow : Window
     }
 
     private AppSettings GetEffectiveSettings()
-        => _settingsService.Current.ResolveForMonitor(_boundMonitorDevice ?? _lastOwnPlacement.DeviceName);
+    {
+        string? device = !string.IsNullOrWhiteSpace(_boundMonitorDevice)
+            ? _boundMonitorDevice
+            : (!string.IsNullOrWhiteSpace(_lastOwnPlacement.DeviceName)
+                ? _lastOwnPlacement.DeviceName
+                : _settingsService.Current.TargetMonitorDevice);
+        return _settingsService.Current.ResolveForMonitor(device);
+    }
 
     private WidgetLayoutStyle GetActiveLayout(AppSettings effective)
         => (_effectiveLayoutOverride.HasValue && _layoutOverrideSource == effective.WidgetLayout)
@@ -476,8 +496,19 @@ public partial class WidgetWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         BuildEqualizerAnimation();
+        // Hydrate immediately so rebuilt widgets (e.g. secondary display topology/settings updates)
+        // never briefly render empty media or wiped album art.
+        _currentMedia = _mediaService.CurrentMedia;
+        if (_currentMedia.HasSession)
+        {
+            _lastSourceAppId = _currentMedia.SourceAppId;
+            if (_currentMedia.IsPlaying)
+            {
+                _lastPlayingUtc = DateTime.UtcNow;
+            }
+        }
         ApplyPaletteAndControls();
-        UpdateMediaUi(_mediaService.CurrentMedia);
+        UpdateMediaUi(_currentMedia);
         UpdateVisibilityAndPlacement(forceTopmostPulse: true);
         SyncProgressTimer();
     }
@@ -806,6 +837,7 @@ public partial class WidgetWindow : Window
             ArtContainer.VerticalAlignment = VerticalAlignment.Center;
             ApplyDisplayScale(activeLayout, _effectiveDisplayScale, widgetHeightDip);
             TextColumnGrid.Visibility = Visibility.Collapsed;
+            VisualizerCanvas.Visibility = Visibility.Collapsed;
             AlwaysControlsPanel.Visibility = Visibility.Collapsed;
             Grid.SetColumn(ProgressHost, 0);
             Grid.SetColumnSpan(ProgressHost, 4);
@@ -1068,21 +1100,42 @@ public partial class WidgetWindow : Window
 
         var globalSettings = _settingsService.Current;
         string? monitorDevice = _boundMonitorDevice ?? globalSettings.TargetMonitorDevice;
-        var placement = _taskbarTracker.ComputePlacementForMonitor(globalSettings, monitorDevice);
+        // Bound multi-monitor widgets must never hijack the primary taskbar if their display disappears temporarily.
+        var placement = _taskbarTracker.ComputePlacementForMonitor(
+            globalSettings,
+            monitorDevice,
+            allowPrimaryFallback: string.IsNullOrWhiteSpace(_boundMonitorDevice));
         _lastOwnPlacement = placement;
 
         var settings = globalSettings.ResolveForMonitor(_boundMonitorDevice ?? placement.DeviceName);
         bool monitorEnabled = globalSettings.IsMonitorEnabled(_boundMonitorDevice ?? placement.DeviceName);
 
+        double dpi = Math.Max(0.5, placement.DpiScale);
         double newScale = placement.EffectiveScale > 0 ? placement.EffectiveScale : 1.0;
-        double widgetHeightDip = placement.HeightPx > 0 ? placement.HeightPx / Math.Max(0.5, placement.DpiScale) : 38.0;
+        double widgetWidthDip = placement.WidthPx > 0 ? placement.WidthPx / dpi : Width;
+        double widgetHeightDip = placement.HeightPx > 0 ? placement.HeightPx / dpi : 38.0;
+
+        // Keep WPF layout bounds in sync with physical Win32 bounds so ArtOnly centers inside 42 DIP, never stale 248 DIP.
+        if (placement.WidthPx > 0 && Math.Abs(Width - widgetWidthDip) > 0.5)
+        {
+            Width = widgetWidthDip;
+        }
+        if (placement.HeightPx > 0 && Math.Abs(Height - widgetHeightDip) > 0.5)
+        {
+            Height = widgetHeightDip;
+        }
+
         double scaleKey = Math.Round(newScale * 100.0) * 1000.0 + Math.Round(widgetHeightDip);
-        if (Math.Abs(newScale - _effectiveDisplayScale) > 0.005 || Math.Abs(scaleKey - _lastAppliedScaleKey) > 0.5)
+        if (Math.Abs(newScale - _effectiveDisplayScale) > 0.005
+            || Math.Abs(scaleKey - _lastAppliedScaleKey) > 0.5
+            || Math.Abs(widgetWidthDip - _lastAppliedWidthDip) > 0.5)
         {
             _effectiveDisplayScale = newScale;
             _lastAppliedScaleKey = scaleKey;
-            ApplyDisplayScale(GetActiveLayout(settings), _effectiveDisplayScale, widgetHeightDip);
+            _lastAppliedWidthDip = widgetWidthDip;
+            ApplyLayoutChrome(GetActiveLayout(settings));
             SyncVisualizerTimer();
+            UpdateProgressBar();
             _lastMarqueeKey = string.Empty;
         }
 
@@ -1212,7 +1265,7 @@ public partial class WidgetWindow : Window
                         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ScheduleMarqueeIfNeeded);
                     }
                 }
-                else if (RootBorder.Opacity < 0.99 && !RootBorder.HasAnimatedProperties)
+                else if (_targetRootOpacity < 0.99 || (!_isOpacityAnimating && RootBorder.Opacity < 0.99))
                 {
                     AnimateRootOpacity(1.0, 140, collapseWhenDone: false);
                 }
@@ -1272,21 +1325,26 @@ public partial class WidgetWindow : Window
     private void AnimateRootOpacity(double target, int durationMs, bool collapseWhenDone)
     {
         int token = ++_animationToken;
+        _targetRootOpacity = target;
+        _isOpacityAnimating = true;
+
         var anim = new DoubleAnimation(target, TimeSpan.FromMilliseconds(durationMs))
         {
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
         };
 
-        if (collapseWhenDone)
+        anim.Completed += (_, _) =>
         {
-            anim.Completed += (_, _) =>
+            if (token != _animationToken) return;
+            _isOpacityAnimating = false;
+            // Clear WPF's HoldEnd animation clock so Opacity never locks at 0 across rapid hide/show transitions.
+            RootBorder.BeginAnimation(OpacityProperty, null);
+            RootBorder.Opacity = target;
+            if (collapseWhenDone && !_shouldBeVisible)
             {
-                if (token == _animationToken && !_shouldBeVisible)
-                {
-                    Visibility = Visibility.Collapsed;
-                }
-            };
-        }
+                Visibility = Visibility.Collapsed;
+            }
+        };
 
         RootBorder.BeginAnimation(OpacityProperty, anim);
     }

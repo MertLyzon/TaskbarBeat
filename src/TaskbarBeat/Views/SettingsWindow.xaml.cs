@@ -565,7 +565,11 @@ public partial class SettingsWindow : Window
                            && _monitors.Count > 1
                            && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
         bool hasCustom = hasSpecific && s.TryGetMonitorProfile(_selectedProfileDevice, out _);
-        AppSettings effective = hasSpecific ? s.ResolveForMonitor(_selectedProfileDevice) : s;
+        AppSettings effective = hasSpecific
+            ? s.ResolveForMonitor(_selectedProfileDevice)
+            : (!string.IsNullOrWhiteSpace(s.TargetMonitorDevice) && s.TargetMonitorDevice != AppSettings.AllMonitorsToken
+                ? s.ResolveForMonitor(s.TargetMonitorDevice)
+                : s);
 
         if (ChkUseCustomProfile is not null)
         {
@@ -778,6 +782,8 @@ public partial class SettingsWindow : Window
         {
             if (_loading) return;
             _loading = true;
+            PopulateProfileScopeCombo(s);
+            LoadProfileControlsFromSettings(s);
             ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
             ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
             ChkAutoStart.IsChecked = s.StartWithWindows;
@@ -1063,6 +1069,25 @@ public partial class SettingsWindow : Window
             updated.VerticalOffsetPx = chosenVertOffset;
             updated.AutoAdaptDisplayScale = chosenAutoScale;
             updated.WidgetScale = chosenScale;
+
+            // Keep an existing single-monitor profile in sync so edits made in single-display mode are never shadowed.
+            if (!string.IsNullOrWhiteSpace(updated.TargetMonitorDevice)
+                && updated.TargetMonitorDevice != AppSettings.AllMonitorsToken
+                && updated.TryGetMonitorProfile(updated.TargetMonitorDevice, out var existingSingle)
+                && existingSingle is not null)
+            {
+                var synced = existingSingle.Clone();
+                synced.Alignment = chosenAlignment;
+                synced.WidgetStyle = chosenStyle;
+                synced.WidgetLayout = chosenLayout;
+                synced.ControlMode = chosenControlMode;
+                synced.WidgetWidth = chosenWidth;
+                synced.LeftOffsetPx = chosenLeftOffset;
+                synced.VerticalOffsetPx = chosenVertOffset;
+                synced.AutoAdaptDisplayScale = chosenAutoScale;
+                synced.WidgetScale = chosenScale;
+                updated.SetMonitorProfile(updated.TargetMonitorDevice, synced);
+            }
         }
 
         updated.IsFloatingMode = WindowModeCombo.SelectedIndex == 1;

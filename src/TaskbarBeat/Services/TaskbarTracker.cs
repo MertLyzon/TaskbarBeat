@@ -260,33 +260,116 @@ public sealed class TaskbarTracker : IDisposable
     public TaskbarPlacement ComputePlacement(AppSettings settings)
         => ComputePlacementForMonitor(settings, settings.TargetMonitorDevice);
 
-    public TaskbarPlacement ComputePlacementForMonitor(AppSettings settings, string? specificDeviceName)
+    internal static MonitorTaskbarInfo? SelectTargetMonitor(
+        IReadOnlyList<MonitorTaskbarInfo> taskbars,
+        string? specificDeviceName,
+        bool allowPrimaryFallback)
+    {
+        if (taskbars.Count == 0) return null;
+
+        bool hasSpecific = !string.IsNullOrWhiteSpace(specificDeviceName)
+                           && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal);
+        if (hasSpecific)
+        {
+            var match = taskbars.FirstOrDefault(t =>
+                string.Equals(t.DeviceName, specificDeviceName, StringComparison.OrdinalIgnoreCase));
+            if (match is not null) return match;
+            if (!allowPrimaryFallback) return null;
+        }
+
+        return taskbars.FirstOrDefault(t => t.IsPrimary) ?? taskbars[0];
+    }
+
+    internal static TaskbarPlacement ComputePlacementFromSnapshotList(
+        IReadOnlyList<MonitorTaskbarInfo> taskbars,
+        AppSettings settings,
+        string? specificDeviceName,
+        bool allowPrimaryFallback = true)
+    {
+        var target = SelectTargetMonitor(taskbars, specificDeviceName, allowPrimaryFallback);
+        if (target is null)
+        {
+            string dev = (!string.IsNullOrWhiteSpace(specificDeviceName)
+                          && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal))
+                ? specificDeviceName
+                : string.Empty;
+            var effectiveMissing = settings.ResolveForMonitor(dev);
+            return new TaskbarPlacement(
+                0, 0, 248, 38, 1.0,
+                IsTaskbarHidden: true,
+                IsFullscreenOccluded: false,
+                TargetTaskbarHwnd: IntPtr.Zero,
+                MonitorWorkRect: new PixelRect(0, 0, 1920, 1040),
+                DeviceName: dev,
+                EffectiveLayout: effectiveMissing.WidgetLayout,
+                FitsCleanly: false,
+                UsedFallbackSide: false,
+                AvailableZoneWidthPx: 0,
+                TrayReservedWidthPx: 0);
+        }
+
+        AppSettings effective = settings.ResolveForMonitor(target.DeviceName);
+        var zone = new TaskbarZoneSnapshot(
+            TaskbarRect: target.TaskbarRect,
+            StartRect: null,
+            TaskListRect: null,
+            TrayNotifyRect: null,
+            DpiScale: target.DpiScale,
+            IsSecondary: !target.IsPrimary,
+            IsTaskbarCentered: ReadWindowsTaskbarCentered(),
+            MonitorWidthPx: target.MonitorRect.Width,
+            MonitorHeightPx: target.MonitorRect.Height,
+            IsLaptop: DisplayProfileResolver.GetHardwareInfo().IsLaptop);
+        var solved = TaskbarLayoutSolver.Solve(zone, effective);
+
+        return new TaskbarPlacement(
+            LeftPx: solved.LeftPx,
+            TopPx: solved.TopPx,
+            WidthPx: solved.WidthPx,
+            HeightPx: solved.HeightPx,
+            DpiScale: zone.DpiScale,
+            IsTaskbarHidden: target.IsTaskbarHidden,
+            IsFullscreenOccluded: false,
+            TargetTaskbarHwnd: target.TaskbarHwnd,
+            MonitorWorkRect: target.WorkRect,
+            DeviceName: target.DeviceName,
+            EffectiveLayout: solved.EffectiveLayout,
+            FitsCleanly: solved.FitsCleanly,
+            UsedFallbackSide: solved.UsedFallbackSide,
+            AvailableZoneWidthPx: solved.AvailableZoneWidthPx,
+            TrayReservedWidthPx: solved.TrayReservedWidthPx,
+            EffectiveScale: solved.EffectiveScale);
+    }
+
+    public TaskbarPlacement ComputePlacementForMonitor(
+        AppSettings settings,
+        string? specificDeviceName,
+        bool allowPrimaryFallback = true)
     {
         EnsureTaskbarCache();
 
-        if (_cachedTaskbars.Count == 0)
+        MonitorTaskbarInfo? target = SelectTargetMonitor(_cachedTaskbars, specificDeviceName, allowPrimaryFallback);
+        if (target is null)
         {
+            string dev = (!string.IsNullOrWhiteSpace(specificDeviceName)
+                          && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal))
+                ? specificDeviceName
+                : string.Empty;
+            var effectiveMissing = settings.ResolveForMonitor(dev);
             LastPlacement = new TaskbarPlacement(
                 0, 0, 248, 38, 1.0,
                 IsTaskbarHidden: true,
                 IsFullscreenOccluded: false,
                 TargetTaskbarHwnd: IntPtr.Zero,
                 MonitorWorkRect: new PixelRect(0, 0, 1920, 1040),
-                DeviceName: string.Empty,
-                EffectiveLayout: settings.WidgetLayout,
+                DeviceName: dev,
+                EffectiveLayout: effectiveMissing.WidgetLayout,
                 FitsCleanly: false,
                 UsedFallbackSide: false,
                 AvailableZoneWidthPx: 0,
                 TrayReservedWidthPx: 0);
             return LastPlacement;
         }
-
-        MonitorTaskbarInfo target = _cachedTaskbars.FirstOrDefault(t =>
-            !string.IsNullOrWhiteSpace(specificDeviceName)
-            && !string.Equals(specificDeviceName, AppSettings.AllMonitorsToken, StringComparison.Ordinal)
-            && string.Equals(t.DeviceName, specificDeviceName, StringComparison.OrdinalIgnoreCase))
-            ?? _cachedTaskbars.FirstOrDefault(t => t.IsPrimary)
-            ?? _cachedTaskbars[0];
 
         AppSettings effective = settings.ResolveForMonitor(target.DeviceName);
 

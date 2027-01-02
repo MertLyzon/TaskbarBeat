@@ -4752,4 +4752,313 @@ public sealed class CoreLogicTests
             }
         }
     }
+
+    [Fact]
+    public void WidgetWindow_DualMonitor_ArtOnlyDisplay2_CentersArtStrictlyInside42PxAndHydratesMediaOnLoad()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_DualMonArt_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+
+                settings.Update(s =>
+                {
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.WidgetStyle = TaskbarWidgetStyle.SolidCard;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                    s.ShowProgressBar = true;
+                    s.EnableVisualizer = true;
+                    s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                    {
+                        Enabled = true,
+                        WidgetStyle = TaskbarWidgetStyle.Seamless,
+                        WidgetLayout = WidgetLayoutStyle.ArtOnly,
+                        WidgetWidth = 248,
+                        AutoAdaptDisplayScale = false,
+                        WidgetScale = 1.0
+                    });
+                });
+
+                var playing = MediaSessionInfo.Empty with
+                {
+                    HasSession = true,
+                    SourceAppId = "Spotify",
+                    SourceDisplayName = "Spotify",
+                    Title = "Dual Monitor Song",
+                    Artist = "Tester",
+                    IsPlaying = true,
+                    StartTime = TimeSpan.Zero,
+                    Position = TimeSpan.FromSeconds(30),
+                    EndTime = TimeSpan.FromMinutes(3),
+                    LastUpdatedTime = DateTimeOffset.UtcNow,
+                    PlaybackRate = 1.0
+                };
+
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var d1 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, boundMonitorDevice: @"\\.\DISPLAY1")
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                var d2 = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { }, boundMonitorDevice: @"\\.\DISPLAY2")
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+
+                d1.Show();
+                d2.Show();
+
+                // Verify media state is synchronized without dropping album art across rebuilds
+                d2.ApplyMediaForTest(playing);
+                d2.ApplyPlacementMetricsForTest(widthDip: 42, heightDip: 40, effectiveScale: 1.0);
+                d2.UpdateLayout();
+
+                Assert.Equal(42, d2.Width, precision: 1);
+                Assert.Equal(Visibility.Collapsed, d2.TextColumnElement.Visibility);
+                Assert.Equal(Visibility.Collapsed, d2.VisualizerCanvasElement.Visibility);
+
+                Rect artRect = d2.ArtContainerElement.TransformToAncestor(d2.RootBorderElement)
+                    .TransformBounds(new Rect(0, 0, d2.ArtContainerElement.ActualWidth, d2.ArtContainerElement.ActualHeight));
+                Assert.True(artRect.Left >= 2.0 && artRect.Right <= 40.0, $"ArtOnly clipped horizontally on DISPLAY2: {artRect}");
+                Assert.True(artRect.Top >= 2.0 && artRect.Bottom <= 38.0, $"ArtOnly clipped vertically on DISPLAY2: {artRect}");
+
+                // Toggle DISPLAY2 Standard -> ArtOnly -> Hide -> Restore and verify bounds never drift off-screen
+                settings.Update(s => s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    WidgetStyle = TaskbarWidgetStyle.Seamless,
+                    WidgetLayout = WidgetLayoutStyle.Standard,
+                    WidgetWidth = 248,
+                    AutoAdaptDisplayScale = false,
+                    WidgetScale = 1.0
+                }));
+                FlushDispatcher();
+                d2.ApplyPlacementMetricsForTest(widthDip: 248, heightDip: 40, effectiveScale: 1.0);
+                Assert.Equal(Visibility.Visible, d2.TextColumnElement.Visibility);
+
+                settings.Update(s => s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    WidgetStyle = TaskbarWidgetStyle.Seamless,
+                    WidgetLayout = WidgetLayoutStyle.ArtOnly,
+                    WidgetWidth = 248,
+                    AutoAdaptDisplayScale = false,
+                    WidgetScale = 1.0
+                }));
+                FlushDispatcher();
+                d2.HideWidgetForTest();
+                d2.ApplyPlacementMetricsForTest(widthDip: 42, heightDip: 40, effectiveScale: 1.0);
+                Assert.Equal(Visibility.Collapsed, d2.VisualizerCanvasElement.Visibility);
+
+                artRect = d2.ArtContainerElement.TransformToAncestor(d2.RootBorderElement)
+                    .TransformBounds(new Rect(0, 0, d2.ArtContainerElement.ActualWidth, d2.ArtContainerElement.ActualHeight));
+                Assert.True(artRect.Left >= 2.0 && artRect.Right <= 40.0, $"ArtOnly drifted after toggle on DISPLAY2: {artRect}");
+                Assert.Equal("Dual Monitor Song", d2.CurrentMediaForTest.Title);
+
+                // DISPLAY1 remains completely unaffected (Standard)
+                Assert.Equal(Visibility.Visible, d1.TextColumnElement.Visibility);
+
+                d1.Close();
+                d2.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void WidgetWindow_OpacityRecovery_NeverSticksInvisibleAfterHideOrAnimation()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_OpacityRec_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                widget.Show();
+
+                widget.HideWidgetForTest();
+                Assert.Equal(0.0, widget.TargetRootOpacityForTest, precision: 2);
+
+                widget.SimulateOpacityShowRecoveryForTest();
+                Assert.Equal(1.0, widget.TargetRootOpacityForTest, precision: 2);
+                Assert.Equal(Visibility.Visible, widget.Visibility);
+
+                // Pump dispatcher past the 20ms animation so Completed clears HoldEnd clock
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 120)
+                {
+                    FlushDispatcher();
+                    Thread.Sleep(5);
+                }
+                Assert.False(widget.RootBorderElement.HasAnimatedProperties);
+                Assert.Equal(1.0, widget.RootBorderElement.Opacity, precision: 2);
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void TaskbarTracker_BoundMonitorMissing_DoesNotHijackPrimaryDisplay()
+    {
+        var onlyDisplay1 = new List<MonitorTaskbarInfo>
+        {
+            new(
+                TaskbarHwnd: new IntPtr(0x10144),
+                MonitorHandle: new IntPtr(1),
+                DeviceName: @"\\.\DISPLAY1",
+                IsPrimary: true,
+                MonitorRect: new PixelRect(0, 0, 2560, 1440),
+                WorkRect: new PixelRect(0, 0, 2560, 1392),
+                TaskbarRect: new PixelRect(0, 1392, 2560, 1440),
+                DpiScale: 1.0,
+                IsTaskbarHidden: false)
+        };
+
+        var settings = new AppSettings
+        {
+            TargetMonitorDevice = AppSettings.AllMonitorsToken,
+            WidgetLayout = WidgetLayoutStyle.Standard
+        };
+        settings.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+        {
+            Enabled = true,
+            WidgetLayout = WidgetLayoutStyle.ArtOnly
+        });
+
+        // Bound DISPLAY2 widget must NOT fall back to DISPLAY1 when DISPLAY2 disconnects
+        var boundMissing = TaskbarTracker.ComputePlacementFromSnapshotList(
+            onlyDisplay1,
+            settings,
+            @"\\.\DISPLAY2",
+            allowPrimaryFallback: false);
+        Assert.True(boundMissing.IsTaskbarHidden);
+        Assert.False(boundMissing.FitsCleanly);
+        Assert.Equal(@"\\.\DISPLAY2", boundMissing.DeviceName);
+        Assert.Equal(WidgetLayoutStyle.ArtOnly, boundMissing.EffectiveLayout);
+
+        // Unbound single-monitor mode still falls back cleanly to DISPLAY1
+        var unboundFallback = TaskbarTracker.ComputePlacementFromSnapshotList(
+            onlyDisplay1,
+            settings,
+            @"\\.\DISPLAY2",
+            allowPrimaryFallback: true);
+        Assert.False(unboundFallback.IsTaskbarHidden);
+        Assert.Equal(@"\\.\DISPLAY1", unboundFallback.DeviceName);
+    }
+
+    [Fact]
+    public void SettingsWindow_ExternalMonitorProfileChange_SyncsOpenWindowWithoutClobberingDisplay2()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_ExtProf_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var monitors = new List<MonitorTaskbarInfo>
+                {
+                    new(new IntPtr(1), new IntPtr(1), @"\\.\DISPLAY1", true, new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1392), new PixelRect(0, 1392, 2560, 1440), 1.0, false),
+                    new(new IntPtr(2), new IntPtr(2), @"\\.\DISPLAY2", false, new PixelRect(2560, 0, 4480, 1080), new PixelRect(2560, 0, 4480, 1032), new PixelRect(2560, 1032, 4480, 1080), 1.0, false)
+                };
+
+                using var tracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.WidgetStyle = TaskbarWidgetStyle.SolidCard;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                });
+
+                var window = new SettingsWindow(settings, monitors, ["Spotify"], taskbarTracker: tracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                // Select Display 2 profile scope in Settings UI
+                window.ProfileScopeComboForTest.SelectedIndex = 2;
+                FlushDispatcher();
+
+                // Simulate external right-click menu change on Display 2 while Settings is open
+                settings.Update(s => s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    WidgetStyle = TaskbarWidgetStyle.GlassPill,
+                    WidgetLayout = WidgetLayoutStyle.ArtOnly
+                }));
+                FlushDispatcher();
+
+                Assert.True(window.ChkUseCustomProfileForTest.IsChecked);
+                Assert.True(window.CardLayoutArtOnlyForTest.IsChecked);
+
+                // Toggling an unrelated setting must NOT overwrite Display 2 with Display 1's defaults
+                window.ChkAutoUpdateForTest.IsChecked = false;
+                FlushDispatcher();
+
+                var mon2 = settings.Current.ResolveForMonitor(@"\\.\DISPLAY2");
+                Assert.Equal(TaskbarWidgetStyle.GlassPill, mon2.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, mon2.WidgetLayout);
+                Assert.False(settings.Current.AutoUpdateEnabled);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

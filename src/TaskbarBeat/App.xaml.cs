@@ -241,6 +241,23 @@ public partial class App : Application
                     if (_settingsService is null) return;
                     if (_settingsService.Current.TargetMonitorDevice == AppSettings.AllMonitorsToken || _widgetWindows.Count == 0)
                     {
+                        if (_settingsService.Current.TargetMonitorDevice == AppSettings.AllMonitorsToken && _widgetWindows.Count > 0)
+                        {
+                            var liveDevices = TaskbarTracker.EnumerateTaskbars()
+                                .Select(m => m.DeviceName)
+                                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                                .ToArray();
+                            var widgetDevices = _widgetWindows
+                                .Select(w => w.BoundMonitorDevice ?? string.Empty)
+                                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                                .ToArray();
+                            if (liveDevices.Length > 0 && liveDevices.SequenceEqual(widgetDevices, StringComparer.OrdinalIgnoreCase))
+                            {
+                                foreach (var w in _widgetWindows) w.RefreshNow();
+                                return;
+                            }
+                        }
+
                         LoggerService.Info("Monitor topology changed; rebuilding taskbar widget windows.");
                         RebuildWidgetWindows();
                     }
