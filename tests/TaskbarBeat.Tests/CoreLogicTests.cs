@@ -2293,21 +2293,37 @@ public sealed class CoreLogicTests
                 };
                 window.Show();
 
-                // Select Display 2 (index 2: 0=Shared, 1=Display1, 2=Display2)
-                window.ProfileScopeComboForTest.SelectedIndex = 2;
-                window.ChkUseCustomProfileForTest.IsChecked = true;
+                // Select Display 2 directly with 1 click (no gatekeeper checkbox required)
+                Assert.Equal(2, window.DisplayCardCountForTest);
+                window.SelectMonitorCardForTest(@"\\.\DISPLAY2");
                 window.SelectWidgetStyleForTest(TaskbarWidgetStyle.SolidCard);
                 window.SelectWidgetLayoutForTest(WidgetLayoutStyle.ArtOnly);
+
+                var d1Live = settings.Current.ResolveForMonitor(@"\\.\DISPLAY1");
+                var d2Live = settings.Current.ResolveForMonitor(@"\\.\DISPLAY2");
+                Assert.Equal(TaskbarWidgetStyle.Seamless, d1Live.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.Standard, d1Live.WidgetLayout);
+                Assert.Equal(TaskbarWidgetStyle.SolidCard, d2Live.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, d2Live.WidgetLayout);
+
+                // Reset Display 2 back to shared default
+                window.ClickResetDisplayProfileForTest();
+                Assert.Equal(WidgetLayoutStyle.Standard, settings.Current.ResolveForMonitor(@"\\.\DISPLAY2").WidgetLayout);
+
+                // Apply Display 2 custom settings to all displays
+                window.SelectWidgetStyleForTest(TaskbarWidgetStyle.GlassPill);
+                window.SelectWidgetLayoutForTest(WidgetLayoutStyle.CompactSingleLine);
+                window.ClickApplyToAllDisplaysForTest();
                 window.Close();
 
                 var reloaded = new SettingsService(filePath);
                 var d1 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY1");
                 var d2 = reloaded.Current.ResolveForMonitor(@"\\.\DISPLAY2");
 
-                Assert.Equal(TaskbarWidgetStyle.Seamless, d1.WidgetStyle);
-                Assert.Equal(WidgetLayoutStyle.Standard, d1.WidgetLayout);
-                Assert.Equal(TaskbarWidgetStyle.SolidCard, d2.WidgetStyle);
-                Assert.Equal(WidgetLayoutStyle.ArtOnly, d2.WidgetLayout);
+                Assert.Equal(TaskbarWidgetStyle.GlassPill, d1.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.CompactSingleLine, d1.WidgetLayout);
+                Assert.Equal(TaskbarWidgetStyle.GlassPill, d2.WidgetStyle);
+                Assert.Equal(WidgetLayoutStyle.CompactSingleLine, d2.WidgetLayout);
             });
         }
         finally
@@ -2924,7 +2940,7 @@ public sealed class CoreLogicTests
 
                 // Verify zero duplicate dropdowns remain alongside visual cards / accent swatches
                 Assert.Equal(3, CountLogicalComboBoxes(window.PageGeneralElement)); // Language, Theme, AccentMode
-                Assert.Equal(6, CountLogicalComboBoxes(window.PageTaskbarElement)); // Monitor, ProfileScope, Alignment, ControlMode, IdleMode, HideDelay
+                Assert.Equal(4, CountLogicalComboBoxes(window.PageTaskbarElement)); // Alignment, ControlMode, IdleMode, HideDelay
 
                 Assert.Equal(ThemeService.AccentPresets.Length, window.AccentSwatchButtonsForTest.Count);
                 window.SelectWidgetStyleForTest(TaskbarWidgetStyle.SolidCard);
@@ -3961,7 +3977,7 @@ public sealed class CoreLogicTests
 
                 // Verify zero duplicate ComboBoxes were introduced
                 Assert.Equal(3, CountLogicalComboBoxes(window.PageGeneralElement));
-                Assert.Equal(6, CountLogicalComboBoxes(window.PageTaskbarElement));
+                Assert.Equal(4, CountLogicalComboBoxes(window.PageTaskbarElement));
 
                 Assert.False(string.IsNullOrWhiteSpace(window.DisplayProfileBannerTextForTest.Text));
                 Assert.True(window.ChkAutoDisplayScaleForTest.IsChecked);
@@ -5025,8 +5041,8 @@ public sealed class CoreLogicTests
                 };
                 window.Show();
 
-                // Select Display 2 profile scope in Settings UI
-                window.ProfileScopeComboForTest.SelectedIndex = 2;
+                // Select Display 2 visual card in Settings UI
+                window.SelectMonitorCardForTest(@"\\.\DISPLAY2");
                 FlushDispatcher();
 
                 // Simulate external right-click menu change on Display 2 while Settings is open
@@ -5038,7 +5054,7 @@ public sealed class CoreLogicTests
                 }));
                 FlushDispatcher();
 
-                Assert.True(window.ChkUseCustomProfileForTest.IsChecked);
+                Assert.Contains("Özel", window.ActiveDisplayScopeTextForTest);
                 Assert.True(window.CardLayoutArtOnlyForTest.IsChecked);
 
                 // Toggling an unrelated setting must NOT overwrite Display 2 with Display 1's defaults
@@ -5049,6 +5065,94 @@ public sealed class CoreLogicTests
                 Assert.Equal(TaskbarWidgetStyle.GlassPill, mon2.WidgetStyle);
                 Assert.Equal(WidgetLayoutStyle.ArtOnly, mon2.WidgetLayout);
                 Assert.False(settings.Current.AutoUpdateEnabled);
+
+                window.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void SettingsWindow_DisplayCards_ToggleIsolationAndConflictPrevention()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_CardToggle_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var monitors = new List<MonitorTaskbarInfo>
+                {
+                    new(new IntPtr(1), new IntPtr(1), @"\\.\DISPLAY1", true, new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1392), new PixelRect(0, 1392, 2560, 1440), 1.0, false),
+                    new(new IntPtr(2), new IntPtr(2), @"\\.\DISPLAY2", false, new PixelRect(2560, 0, 4480, 1080), new PixelRect(2560, 0, 4480, 1032), new PixelRect(2560, 1032, 4480, 1080), 1.0, false)
+                };
+
+                using var tracker = new TaskbarTracker();
+                var settings = new SettingsService(filePath);
+                settings.Update(s =>
+                {
+                    s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+                    s.WidgetStyle = TaskbarWidgetStyle.Seamless;
+                    s.WidgetLayout = WidgetLayoutStyle.Standard;
+                    s.ShowVolumeSlider = true;
+                    s.SetMonitorProfile(@"\\.\DISPLAY2", new MonitorWidgetProfile
+                    {
+                        Enabled = true,
+                        WidgetStyle = TaskbarWidgetStyle.SolidCard,
+                        WidgetLayout = WidgetLayoutStyle.ArtOnly
+                    });
+                });
+
+                var window = new SettingsWindow(settings, monitors, ["Spotify"], taskbarTracker: tracker)
+                {
+                    ShowActivated = false,
+                    Opacity = 0,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = -20000,
+                    Top = -20000
+                };
+                window.Show();
+
+                // 1. Disabling Display 2 moves TargetMonitorDevice to Display 1 while preserving Display 2's saved ArtOnly profile
+                window.SetMonitorCardEnabledForTest(@"\\.\DISPLAY2", false);
+                FlushDispatcher();
+                Assert.Equal(@"\\.\DISPLAY1", settings.Current.TargetMonitorDevice);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, settings.Current.ResolveForMonitor(@"\\.\DISPLAY2").WidgetLayout);
+
+                // 2. Trying to disable the sole remaining active monitor (Display 1) is blocked
+                window.SetMonitorCardEnabledForTest(@"\\.\DISPLAY1", false);
+                FlushDispatcher();
+                Assert.Equal(@"\\.\DISPLAY1", settings.Current.TargetMonitorDevice);
+
+                // 3. Re-enabling Display 2 restores __ALL__ and keeps Display 2's ArtOnly profile
+                window.SetMonitorCardEnabledForTest(@"\\.\DISPLAY2", true);
+                FlushDispatcher();
+                Assert.Equal(AppSettings.AllMonitorsToken, settings.Current.TargetMonitorDevice);
+                Assert.Equal(WidgetLayoutStyle.ArtOnly, settings.Current.ResolveForMonitor(@"\\.\DISPLAY2").WidgetLayout);
+
+                // 4. Selecting ArtOnly disables non-applicable WidthSlider and ControlModeCombo
+                window.SelectMonitorCardForTest(@"\\.\DISPLAY2");
+                FlushDispatcher();
+                Assert.False(window.IsWidthSliderEnabledForTest);
+                Assert.False(window.IsControlModeEnabledForTest);
+
+                window.SelectWidgetLayoutForTest(WidgetLayoutStyle.Standard);
+                FlushDispatcher();
+                Assert.True(window.IsWidthSliderEnabledForTest);
+                Assert.True(window.IsControlModeEnabledForTest);
+
+                // 5. Turning off ShowVolumeSlider disables PreferAppVolume conflict
+                Assert.True(window.IsPreferAppVolumeEnabledForTest);
+                settings.Update(s => s.ShowVolumeSlider = false);
+                FlushDispatcher();
+                Assert.False(window.IsPreferAppVolumeEnabledForTest);
 
                 window.Close();
             });

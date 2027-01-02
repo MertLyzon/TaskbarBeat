@@ -226,28 +226,38 @@
                         <TextBlock x:Name="TitleTaskbar" Text="Görev Çubuğu Widget'ı" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,4" />
                         <TextBlock x:Name="SubTaskbar" Text="Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,0,0,16" />
 
+                        <!-- Visual Display Selector & Per-Display Scope Card (Win11 Display Settings Pattern) -->
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,14" Margin="0,0,0,12">
                             <StackPanel>
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="LblMonitor" Text="Hedef ekran" VerticalAlignment="Center" FontSize="12.5" />
-                                    <ComboBox x:Name="MonitorCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
-                                </Grid>
+                                <TextBlock x:Name="LblDisplaySectionTitle" Text="Ekran Seçimi ve Özelleştirme" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock x:Name="LblDisplaySectionSub" Text="Widget'ın hangi ekranlarda görüneceğini aç/kapat; görünümü düzenlemek için ekrana tıkla." FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" TextWrapping="Wrap" Margin="0,2,0,0" />
 
-                                <StackPanel x:Name="PerMonitorProfileSection" Visibility="Collapsed" Margin="0,0,0,10">
-                                    <Border CornerRadius="8" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="12,10">
-                                        <StackPanel>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="208" /></Grid.ColumnDefinitions>
-                                                <TextBlock x:Name="LblProfileScope" Text="Özelleştirilecek ekran" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource FluentTextSecondary}" />
-                                                <ComboBox x:Name="ProfileScopeCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="ProfileScopeCombo_Changed" />
-                                            </Grid>
-                                            <CheckBox x:Name="ChkUseCustomProfile" Style="{StaticResource FluentToggleSwitch}" Content="Bu ekran için özel görünüm kullan" Margin="0,8,0,0" Visibility="Collapsed" Checked="ChkUseCustomProfile_Changed" Unchecked="ChkUseCustomProfile_Changed" />
-                                            <CheckBox x:Name="ChkMonitorEnabled" Style="{StaticResource FluentToggleSwitch}" Content="Bu ekranda widget'ı göster" Margin="0,6,0,0" Visibility="Collapsed" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                                <UniformGrid x:Name="DisplayCardsGrid" Rows="1" Margin="0,12,0,10" />
+
+                                <Border x:Name="ActiveDisplayScopeBar" CornerRadius="7" Padding="10,7" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse x:Name="ActiveDisplayDot" Width="8" Height="8" Fill="{DynamicResource FluentAccent}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <TextBlock x:Name="ActiveDisplayScopeText" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Düzenlenen: Ekran 1 (Ana)" />
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button x:Name="ResetDisplayProfileBtn" Style="{StaticResource FluentButton}" Content="Ortak Ayara Döndür" Padding="8,3" FontSize="11" Margin="0,0,6,0" Visibility="Collapsed" Click="ResetDisplayProfileBtn_Click" />
+                                            <Button x:Name="ApplyToAllDisplaysBtn" Style="{StaticResource FluentButton}" Content="Tümüne Uygula" Padding="8,3" FontSize="11" Visibility="Collapsed" Click="ApplyToAllDisplaysBtn_Click" />
                                         </StackPanel>
-                                    </Border>
-                                </StackPanel>
+                                    </Grid>
+                                </Border>
 
+                                <Border CornerRadius="6" Padding="10,7" Margin="0,8,0,0" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1">
+                                    <TextBlock x:Name="SafeZoneStatusText" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Text="Görev çubuğu alanı hesaplanıyor..." />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,14" Margin="0,0,0,12">
+                            <StackPanel>
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="220" /></Grid.ColumnDefinitions>
                                     <TextBlock x:Name="LblAlignment" Text="Hizalama" VerticalAlignment="Center" FontSize="12.5" />
@@ -357,10 +367,6 @@
                                     <TextBlock x:Name="LblHideDelay" Text="Gizleme gecikmesi" VerticalAlignment="Center" FontSize="12.5" />
                                     <ComboBox x:Name="HideDelayCombo" Grid.Column="1" Style="{StaticResource FluentComboBox}" SelectionChanged="AnySetting_Changed" />
                                 </Grid>
-
-                                <Border CornerRadius="6" Padding="10,7" Margin="0,12,0,0" Background="{DynamicResource FluentControlBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1">
-                                    <TextBlock x:Name="SafeZoneStatusText" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Text="Görev çubuğu alanı hesaplanıyor..." />
-                                </Border>
                             </StackPanel>
                         </Border>
 

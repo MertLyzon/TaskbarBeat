@@ -22,7 +22,7 @@ public partial class SettingsWindow : Window
         new(0, "Vurgu Rengi / Özel Renk", "Accent Color / Swatches", "vurgu renk accent color swatch hex preset albüm album"),
         new(0, "Güncellemeler ve Yedekleme", "Updates & JSON Backup", "update güncelleme otomatik auto backup yedek export import json dışa içe"),
         new(1, "Ekran Çözünürlüğü ve DPI Ölçeklendirme", "Display Resolution & DPI Scaling", "çözünürlük resolution dpi ölçek scale laptop dizüstü ekran optimize boyut size"),
-        new(1, "Çoklu Ekran ve Profiller", "Multi-Monitor & Display Profiles", "ekran monitor display profil profile hizalama alignment left right"),
+        new(1, "Çoklu Ekran ve Görsel Ekran Kartları", "Multi-Monitor & Visual Display Cards", "ekran monitor display kart card profil profile tümüne uygula apply ortak shared hizalama alignment left right"),
         new(1, "Widget Stili ve Yerleşim", "Widget Style & Layout Cards", "stil style seamless şeffaf glass cam solid kart card layout standard compact tek satır artonly simge icon"),
         new(1, "Oynatma Tuşları / Genişlik / Boşluk", "Controls / Width / Offsets", "tuş control hover genişlik width offset dikey vertical progress ilerleme marquee kaydır animasyon animation"),
         new(1, "Tam Ekran Gizleme ve Görev Çubuğu Sözleri", "Fullscreen Hide & Taskbar Lyrics", "tam ekran fullscreen gizle hide söz lyrics lyric şarkı sözü sistem tepsisi taskbar"),
@@ -50,18 +50,23 @@ public partial class SettingsWindow : Window
     private readonly string? _nowPlayingSummary;
     private readonly AutoUpdateService? _autoUpdateService;
     private readonly List<RadioButton> _accentSwatchButtons = [];
+    private readonly List<Border> _displayCardElements = [];
     private WidgetPalette? _pendingPalette;
 
     // Must start true so XAML Slider/ComboBox/RadioButton init cannot invoke handlers prematurely
     private bool _loading = true;
     private bool _savingFromSelf;
-    private string? _selectedProfileDevice;
+    private string? _selectedDisplayDevice;
     private TaskbarWidgetStyle _selectedWidgetStyle = TaskbarWidgetStyle.Seamless;
     private WidgetLayoutStyle _selectedWidgetLayout = WidgetLayoutStyle.Standard;
     private int _selectedAccentPresetIndex;
 
-    internal ComboBox ProfileScopeComboForTest => ProfileScopeCombo;
-    internal System.Windows.Controls.CheckBox ChkUseCustomProfileForTest => ChkUseCustomProfile;
+    internal int DisplayCardCountForTest => _displayCardElements.Count;
+    internal string? SelectedDisplayDeviceForTest => _selectedDisplayDevice;
+    internal string ActiveDisplayScopeTextForTest => ActiveDisplayScopeText.Text;
+    internal bool IsWidthSliderEnabledForTest => WidthSlider.IsEnabled;
+    internal bool IsControlModeEnabledForTest => ControlModeCombo.IsEnabled;
+    internal bool IsPreferAppVolumeEnabledForTest => ChkPreferAppVolume.IsEnabled;
     internal System.Windows.Controls.CheckBox ChkTaskbarLyricsForTest => ChkTaskbarLyrics;
     internal System.Windows.Controls.CheckBox ChkSyncedLyricsForTest => ChkSyncedLyrics;
     internal System.Windows.Controls.CheckBox ChkAutoDisplayScaleForTest => ChkAutoDisplayScale;
@@ -69,6 +74,10 @@ public partial class SettingsWindow : Window
     internal Slider WidgetScaleSliderForTest => WidgetScaleSlider;
     internal TextBlock DisplayProfileBannerTextForTest => DisplayProfileBannerText;
     internal void ClickOptimizeDisplayForTest() => OptimizeDisplayBtn_Click(OptimizeDisplayBtn, new RoutedEventArgs());
+    internal void ClickApplyToAllDisplaysForTest() => ApplyToAllDisplaysBtn_Click(ApplyToAllDisplaysBtn, new RoutedEventArgs());
+    internal void ClickResetDisplayProfileForTest() => ResetDisplayProfileBtn_Click(ResetDisplayProfileBtn, new RoutedEventArgs());
+    internal void SelectMonitorCardForTest(string deviceName) => SelectDisplayCard(deviceName);
+    internal void SetMonitorCardEnabledForTest(string deviceName, bool enabled) => ToggleDisplayEnabled(deviceName, enabled);
     internal TextBox SearchBoxForTest => SettingsSearchBox;
     internal RadioButton CardStyleSolidForTest => CardStyleSolid;
     internal RadioButton CardLayoutArtOnlyForTest => CardLayoutArtOnly;
@@ -198,10 +207,11 @@ public partial class SettingsWindow : Window
     {
         _loading = true;
 
-        PopulateLocalizedCombos(s.Language, s.TargetMonitorDevice);
-        PopulateProfileScopeCombo(s);
+        PopulateLocalizedCombos();
+        EnsureSelectedDisplayDevice(s);
+        RebuildDisplayCards(s);
         ApplyLocalization(s.Language);
-        LoadProfileControlsFromSettings(s);
+        LoadDisplayControlsFromSettings(s);
 
         IdleModeCombo.SelectedIndex = s.IdleMode switch
         {
@@ -296,34 +306,11 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void PopulateLocalizedCombos(AppLanguage lang, string selectedMonitorDevice)
+    private void PopulateLocalizedCombos()
     {
-        bool tr = lang == AppLanguage.Turkish;
-
-        // Monitors: index 0..N-1 = individual displays, last item = All Displays (when 2+ monitors exist)
-        MonitorCombo.Items.Clear();
-        int targetIdx = 0;
-        for (int i = 0; i < _monitors.Count; i++)
-        {
-            MonitorCombo.Items.Add(_monitors[i].FormatLabel(i + 1, lang));
-            if (string.Equals(_monitors[i].DeviceName, selectedMonitorDevice, StringComparison.OrdinalIgnoreCase))
-            {
-                targetIdx = i;
-            }
-        }
-        if (MonitorCombo.Items.Count == 0)
-        {
-            MonitorCombo.Items.Add(tr ? "Ekran 1 (Ana)" : "Display 1 (Primary)");
-        }
-        if (_monitors.Count > 1)
-        {
-            MonitorCombo.Items.Add(tr ? $"Tüm Ekranlar ({_monitors.Count})" : $"All Displays ({_monitors.Count})");
-            if (selectedMonitorDevice == AppSettings.AllMonitorsToken)
-            {
-                targetIdx = MonitorCombo.Items.Count - 1;
-            }
-        }
-        MonitorCombo.SelectedIndex = targetIdx;
+        bool tr = _settingsService.Current.Language == AppLanguage.Turkish;
+        if (LanguageCombo.SelectedIndex == 1) tr = false;
+        else if (LanguageCombo.SelectedIndex == 0) tr = true;
 
         RefillCombo(AlignmentCombo,
             tr ? "Sol alt (Widgets alanı)" : "Bottom-left (Widgets area)",
@@ -437,10 +424,12 @@ public partial class SettingsWindow : Window
 
         TitleTaskbar.Text = tr ? "Görev Çubuğu Widget'ı" : "Taskbar Widget";
         SubTaskbar.Text = tr ? "Değişiklikler görev çubuğunda canlı önizleme ile anında görünür." : "Changes appear immediately on your taskbar with live preview.";
-        LblMonitor.Text = tr ? "Hedef ekran" : "Target display";
-        LblProfileScope.Text = tr ? "Özelleştirilecek ekran" : "Customize display";
-        ChkUseCustomProfile.Content = tr ? "Bu ekran için özel görünüm kullan" : "Use custom appearance for this display";
-        ChkMonitorEnabled.Content = tr ? "Bu ekranda widget'ı göster" : "Show widget on this display";
+        LblDisplaySectionTitle.Text = tr ? "Ekran Seçimi ve Özelleştirme" : "Display Selection & Customization";
+        LblDisplaySectionSub.Text = tr
+            ? "Widget'ın hangi ekranlarda görüneceğini aç/kapat; görünümü düzenlemek için ekrana tıkla."
+            : "Toggle which displays show the widget; click a display to customize it.";
+        ResetDisplayProfileBtn.Content = tr ? "Ortak Ayara Döndür" : "Use Shared";
+        ApplyToAllDisplaysBtn.Content = tr ? "Tümüne Uygula" : "Apply to All";
         LblAlignment.Text = tr ? "Hizalama" : "Alignment";
         LblWidgetStyle.Text = tr ? "Widget stili" : "Widget style";
         LblWidgetLayout.Text = tr ? "Yerleşim" : "Layout";
@@ -525,62 +514,426 @@ public partial class SettingsWindow : Window
             ValVisualizerSens.Text = $"{VisualizerSensSlider.Value:0.00}x";
     }
 
-    private void PopulateProfileScopeCombo(AppSettings s)
+    internal static bool IsDisplayActive(AppSettings s, MonitorTaskbarInfo monitor, IReadOnlyList<MonitorTaskbarInfo> allMonitors)
     {
-        if (PerMonitorProfileSection is null || ProfileScopeCombo is null) return;
-
-        bool showSection = _monitors.Count > 1 && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
-        PerMonitorProfileSection.Visibility = showSection ? Visibility.Visible : Visibility.Collapsed;
-        if (!showSection)
+        if (allMonitors.Count <= 1) return true;
+        if (s.TargetMonitorDevice == AppSettings.AllMonitorsToken)
         {
-            _selectedProfileDevice = null;
+            return s.IsMonitorEnabled(monitor.DeviceName);
+        }
+        if (string.IsNullOrWhiteSpace(s.TargetMonitorDevice))
+        {
+            return monitor.IsPrimary;
+        }
+        return string.Equals(s.TargetMonitorDevice, monitor.DeviceName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void ApplyDisplayEnabledToggle(
+        AppSettings s,
+        string deviceName,
+        bool enabled,
+        IReadOnlyList<MonitorTaskbarInfo> allMonitors)
+    {
+        if (allMonitors.Count <= 1) return;
+
+        var activeDevices = allMonitors
+            .Where(m => IsDisplayActive(s, m, allMonitors))
+            .Select(m => m.DeviceName)
+            .ToList();
+
+        string? existing = activeDevices.FirstOrDefault(d => string.Equals(d, deviceName, StringComparison.OrdinalIgnoreCase));
+        if (enabled && existing is null)
+        {
+            activeDevices.Add(deviceName);
+        }
+        else if (!enabled && existing is not null)
+        {
+            // Keep at least one display active so users cannot accidentally hide the widget everywhere.
+            if (activeDevices.Count <= 1) return;
+            activeDevices.Remove(existing);
+        }
+
+        if (activeDevices.Count == 1)
+        {
+            s.TargetMonitorDevice = activeDevices[0];
+            if (s.TryGetMonitorProfile(activeDevices[0], out var soleProfile) && soleProfile is not null)
+            {
+                var copy = soleProfile.Clone();
+                copy.Enabled = true;
+                s.SetMonitorProfile(activeDevices[0], copy);
+            }
             return;
         }
 
-        bool tr = s.Language == AppLanguage.Turkish;
-        string prevDevice = _selectedProfileDevice ?? string.Empty;
-        ProfileScopeCombo.Items.Clear();
-        ProfileScopeCombo.Items.Add(tr ? "Tüm Ekranlar (Ortak Varsayılan)" : "All Displays (Shared Default)");
+        s.TargetMonitorDevice = AppSettings.AllMonitorsToken;
+        foreach (var mon in allMonitors)
+        {
+            bool isOn = activeDevices.Any(d => string.Equals(d, mon.DeviceName, StringComparison.OrdinalIgnoreCase));
+            if (s.TryGetMonitorProfile(mon.DeviceName, out var prof) && prof is not null)
+            {
+                var copy = prof.Clone();
+                copy.Enabled = isOn;
+                s.SetMonitorProfile(mon.DeviceName, copy);
+            }
+            else if (!isOn)
+            {
+                var disabled = MonitorWidgetProfile.FromGlobal(s);
+                disabled.Enabled = false;
+                s.SetMonitorProfile(mon.DeviceName, disabled);
+            }
+        }
+    }
 
-        int selectIdx = 0;
+    private void EnsureSelectedDisplayDevice(AppSettings s)
+    {
+        if (_monitors.Count == 0)
+        {
+            _selectedDisplayDevice = null;
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_selectedDisplayDevice)
+            && _monitors.Any(m => string.Equals(m.DeviceName, _selectedDisplayDevice, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var firstActive = _monitors.FirstOrDefault(m => IsDisplayActive(s, m, _monitors));
+        _selectedDisplayDevice = (firstActive ?? _monitors.FirstOrDefault(m => m.IsPrimary) ?? _monitors[0]).DeviceName;
+    }
+
+    private void RebuildDisplayCards(AppSettings s)
+    {
+        if (DisplayCardsGrid is null) return;
+        DisplayCardsGrid.Children.Clear();
+        _displayCardElements.Clear();
+
+        bool tr = s.Language == AppLanguage.Turkish;
+        var accentBrush = TryFindResource("FluentAccent") as Brush ?? Brushes.MediumSeaGreen;
+        var cardBg = TryFindResource("FluentControlBg") as Brush ?? Brushes.DimGray;
+        var borderBrush = TryFindResource("FluentBorder") as Brush ?? Brushes.Gray;
+        var primaryText = TryFindResource("FluentTextPrimary") as Brush ?? Brushes.White;
+        var secondaryText = TryFindResource("FluentTextSecondary") as Brush ?? Brushes.LightGray;
+        var toggleStyle = TryFindResource("FluentToggleSwitch") as Style;
+
+        if (_monitors.Count == 0)
+        {
+            DisplayCardsGrid.Columns = 1;
+            DisplayCardsGrid.Children.Add(CreateSingleFallbackCard(tr, accentBrush, cardBg, primaryText, secondaryText));
+            UpdateActiveDisplayScopeBar(s);
+            return;
+        }
+
+        DisplayCardsGrid.Columns = Math.Min(_monitors.Count, 3);
+        int activeCount = _monitors.Count(m => IsDisplayActive(s, m, _monitors));
+
         for (int i = 0; i < _monitors.Count; i++)
         {
-            var m = _monitors[i];
-            bool hasCustom = s.TryGetMonitorProfile(m.DeviceName, out _);
-            string suffix = hasCustom ? (tr ? " • Özel" : " • Custom") : string.Empty;
-            ProfileScopeCombo.Items.Add($"{m.FormatLabel(i + 1, s.Language)}{suffix}");
-            if (!string.IsNullOrEmpty(prevDevice) && string.Equals(m.DeviceName, prevDevice, StringComparison.OrdinalIgnoreCase))
+            var mon = _monitors[i];
+            int displayNumber = i + 1;
+            bool isActive = IsDisplayActive(s, mon, _monitors);
+            bool isSelected = string.Equals(mon.DeviceName, _selectedDisplayDevice, StringComparison.OrdinalIgnoreCase);
+            bool hasCustom = s.TryGetMonitorProfile(mon.DeviceName, out var prof) && prof is not null;
+            AppSettings effective = s.ResolveForMonitor(mon.DeviceName);
+
+            var card = new Border
             {
-                selectIdx = i + 1;
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = i < _monitors.Count - 1 ? new Thickness(0, 0, 8, 0) : new Thickness(0),
+                Background = cardBg,
+                BorderBrush = isSelected ? accentBrush : borderBrush,
+                BorderThickness = new Thickness(isSelected ? 2 : 1),
+                Opacity = isActive ? 1.0 : 0.62,
+                Cursor = Cursors.Hand,
+                Tag = mon.DeviceName
+            };
+
+            var stack = new StackPanel();
+            var topRow = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var badge = new Border
+            {
+                Width = 24,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                Background = isSelected ? accentBrush : borderBrush,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            badge.Child = new TextBlock
+            {
+                Text = displayNumber.ToString(),
+                FontSize = 10.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(badge, 0);
+            topRow.Children.Add(badge);
+
+            string label = tr
+                ? $"Ekran {displayNumber}{(mon.IsPrimary ? " (Ana)" : string.Empty)}"
+                : $"Display {displayNumber}{(mon.IsPrimary ? " (Primary)" : string.Empty)}";
+            var title = new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = primaryText,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetColumn(title, 1);
+            topRow.Children.Add(title);
+
+            if (_monitors.Count > 1)
+            {
+                var sw = new CheckBox
+                {
+                    Style = toggleStyle,
+                    IsChecked = isActive,
+                    IsEnabled = !(isActive && activeCount <= 1),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = tr ? "Bu ekranda widget'ı aç/kapat" : "Show/hide widget on this display"
+                };
+                string dev = mon.DeviceName;
+                sw.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    ToggleDisplayEnabled(dev, sw.IsChecked == true);
+                };
+                Grid.SetColumn(sw, 2);
+                topRow.Children.Add(sw);
+            }
+
+            stack.Children.Add(topRow);
+
+            int dpiPct = (int)Math.Round(Math.Max(0.5, mon.DpiScale) * 100.0);
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"{mon.MonitorRect.Width}×{mon.MonitorRect.Height} • {(tr ? $"%{dpiPct}" : $"{dpiPct}%")} DPI",
+                FontSize = 10.5,
+                Foreground = secondaryText,
+                Margin = new Thickness(0, 0, 0, 3)
+            });
+
+            string layoutName = effective.WidgetLayout switch
+            {
+                WidgetLayoutStyle.CompactSingleLine => tr ? "Tek Satır" : "Single-Line",
+                WidgetLayoutStyle.ArtOnly => tr ? "Simge" : "Icon Only",
+                _ => tr ? "2 Satır" : "2 Lines"
+            };
+            string chipText = !isActive
+                ? (tr ? "Kapalı" : "Off")
+                : hasCustom
+                    ? (tr ? $"Özel • {layoutName}" : $"Custom • {layoutName}")
+                    : (tr ? $"Ortak • {layoutName}" : $"Shared • {layoutName}");
+
+            var chip = new TextBlock
+            {
+                Text = chipText,
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = !isActive ? secondaryText : (hasCustom ? accentBrush : secondaryText)
+            };
+            stack.Children.Add(chip);
+
+            card.Child = stack;
+            string cardDev = mon.DeviceName;
+            card.MouseLeftButtonUp += (_, e) =>
+            {
+                if (IsInsideCheckBox(e.OriginalSource as DependencyObject)) return;
+                SelectDisplayCard(cardDev);
+            };
+
+            _displayCardElements.Add(card);
+            DisplayCardsGrid.Children.Add(card);
+        }
+
+        UpdateActiveDisplayScopeBar(s);
+    }
+
+    private Border CreateSingleFallbackCard(bool tr, Brush accentBrush, Brush cardBg, Brush primaryText, Brush secondaryText)
+    {
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(12, 9, 12, 9),
+            Background = cardBg,
+            BorderBrush = accentBrush,
+            BorderThickness = new Thickness(2)
+        };
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock
+        {
+            Text = tr ? "Ekran 1 (Ana)" : "Display 1 (Primary)",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = primaryText
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = tr ? "Varsayılan ekran" : "Default display",
+            FontSize = 10.5,
+            Foreground = secondaryText
+        });
+        card.Child = stack;
+        _displayCardElements.Add(card);
+        return card;
+    }
+
+    private static bool IsInsideCheckBox(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is CheckBox) return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
+    private void SelectDisplayCard(string deviceName)
+    {
+        if (string.IsNullOrWhiteSpace(deviceName)) return;
+        _selectedDisplayDevice = deviceName;
+        _loading = true;
+        RebuildDisplayCards(_settingsService.Current);
+        LoadDisplayControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
+    }
+
+    private void ToggleDisplayEnabled(string deviceName, bool enabled)
+    {
+        if (_monitors.Count <= 1) return;
+        var updated = _settingsService.Current.Clone();
+        ApplyDisplayEnabledToggle(updated, deviceName, enabled, _monitors);
+        _settingsService.Save(updated);
+
+        _loading = true;
+        EnsureSelectedDisplayDevice(_settingsService.Current);
+        RebuildDisplayCards(_settingsService.Current);
+        LoadDisplayControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
+    }
+
+    private void UpdateActiveDisplayScopeBar(AppSettings s)
+    {
+        if (ActiveDisplayScopeText is null) return;
+        bool tr = s.Language == AppLanguage.Turkish;
+        var mon = ResolveActiveMonitorForSettings(s);
+        int idx = mon is not null ? _monitors.ToList().FindIndex(m => string.Equals(m.DeviceName, mon.DeviceName, StringComparison.OrdinalIgnoreCase)) : 0;
+        int num = idx >= 0 ? idx + 1 : 1;
+        string name = tr
+            ? $"Ekran {num}{(mon?.IsPrimary == true ? " (Ana)" : string.Empty)}"
+            : $"Display {num}{(mon?.IsPrimary == true ? " (Primary)" : string.Empty)}";
+
+        bool isActive = mon is null || IsDisplayActive(s, mon, _monitors);
+        bool hasCustom = mon is not null && s.TryGetMonitorProfile(mon.DeviceName, out _);
+
+        if (!isActive)
+        {
+            ActiveDisplayScopeText.Text = tr
+                ? $"{name} kapalı — düzenlemek için karttan açın"
+                : $"{name} is off — toggle it on to edit";
+            ResetDisplayProfileBtn.Visibility = Visibility.Collapsed;
+            ApplyToAllDisplaysBtn.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string modeTag = hasCustom
+            ? (tr ? "Özel Profil" : "Custom Profile")
+            : (tr ? "Ortak" : "Shared");
+        ActiveDisplayScopeText.Text = tr
+            ? $"Düzenlenen: {name} • {modeTag}"
+            : $"Editing: {name} • {modeTag}";
+
+        ResetDisplayProfileBtn.Visibility = (_monitors.Count > 1 && hasCustom) ? Visibility.Visible : Visibility.Collapsed;
+        ApplyToAllDisplaysBtn.Visibility = _monitors.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ResetDisplayProfileBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_selectedDisplayDevice)) return;
+        var updated = _settingsService.Current.Clone();
+        if (updated.TryGetMonitorProfile(_selectedDisplayDevice, out var existing) && existing is not null)
+        {
+            if (existing.Enabled)
+            {
+                updated.RemoveMonitorProfile(_selectedDisplayDevice);
+            }
+            else
+            {
+                var reset = MonitorWidgetProfile.FromGlobal(updated);
+                reset.Enabled = false;
+                updated.SetMonitorProfile(_selectedDisplayDevice, reset);
+            }
+        }
+        _settingsService.Save(updated);
+
+        _loading = true;
+        RebuildDisplayCards(_settingsService.Current);
+        LoadDisplayControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
+    }
+
+    private void ApplyToAllDisplaysBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_monitors.Count <= 1) return;
+        var updated = _settingsService.Current.Clone();
+        var src = !string.IsNullOrWhiteSpace(_selectedDisplayDevice)
+            ? updated.ResolveForMonitor(_selectedDisplayDevice)
+            : updated;
+
+        updated.Alignment = src.Alignment;
+        updated.WidgetStyle = src.WidgetStyle;
+        updated.WidgetLayout = src.WidgetLayout;
+        updated.ControlMode = src.ControlMode;
+        updated.WidgetWidth = src.WidgetWidth;
+        updated.LeftOffsetPx = src.LeftOffsetPx;
+        updated.VerticalOffsetPx = src.VerticalOffsetPx;
+        updated.AutoAdaptDisplayScale = src.AutoAdaptDisplayScale;
+        updated.WidgetScale = src.WidgetScale;
+
+        foreach (var mon in _monitors)
+        {
+            bool active = IsDisplayActive(updated, mon, _monitors);
+            if (active)
+            {
+                updated.RemoveMonitorProfile(mon.DeviceName);
+            }
+            else
+            {
+                var copy = MonitorWidgetProfile.FromGlobal(updated);
+                copy.Enabled = false;
+                updated.SetMonitorProfile(mon.DeviceName, copy);
             }
         }
 
-        ProfileScopeCombo.SelectedIndex = selectIdx;
-        _selectedProfileDevice = selectIdx > 0 ? _monitors[selectIdx - 1].DeviceName : null;
+        _settingsService.Save(updated);
+
+        _loading = true;
+        RebuildDisplayCards(_settingsService.Current);
+        LoadDisplayControlsFromSettings(_settingsService.Current);
+        UpdateControlAvailability(_settingsService.Current);
+        _loading = false;
     }
 
-    private void LoadProfileControlsFromSettings(AppSettings s)
+    private void LoadDisplayControlsFromSettings(AppSettings s)
     {
-        bool hasSpecific = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
-                           && _monitors.Count > 1
-                           && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
-        bool hasCustom = hasSpecific && s.TryGetMonitorProfile(_selectedProfileDevice, out _);
-        AppSettings effective = hasSpecific
-            ? s.ResolveForMonitor(_selectedProfileDevice)
+        AppSettings effective = !string.IsNullOrWhiteSpace(_selectedDisplayDevice)
+            ? s.ResolveForMonitor(_selectedDisplayDevice)
             : (!string.IsNullOrWhiteSpace(s.TargetMonitorDevice) && s.TargetMonitorDevice != AppSettings.AllMonitorsToken
                 ? s.ResolveForMonitor(s.TargetMonitorDevice)
                 : s);
-
-        if (ChkUseCustomProfile is not null)
-        {
-            ChkUseCustomProfile.Visibility = hasSpecific ? Visibility.Visible : Visibility.Collapsed;
-            ChkUseCustomProfile.IsChecked = hasCustom;
-        }
-        if (ChkMonitorEnabled is not null)
-        {
-            ChkMonitorEnabled.Visibility = hasCustom ? Visibility.Visible : Visibility.Collapsed;
-            ChkMonitorEnabled.IsChecked = !hasSpecific || s.IsMonitorEnabled(_selectedProfileDevice);
-        }
 
         AlignmentCombo.SelectedIndex = effective.Alignment == TaskbarAlignment.Right ? 1 : 0;
         _selectedWidgetStyle = effective.WidgetStyle;
@@ -735,46 +1088,6 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void ProfileScopeCombo_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-
-        int idx = ProfileScopeCombo.SelectedIndex;
-        _selectedProfileDevice = (idx > 0 && idx - 1 < _monitors.Count) ? _monitors[idx - 1].DeviceName : null;
-
-        _loading = true;
-        LoadProfileControlsFromSettings(_settingsService.Current);
-        UpdateControlAvailability(_settingsService.Current);
-        _loading = false;
-    }
-
-    private void ChkUseCustomProfile_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading || string.IsNullOrWhiteSpace(_selectedProfileDevice)) return;
-
-        bool enableCustom = ChkUseCustomProfile.IsChecked == true;
-        var updated = _settingsService.Current.Clone();
-        if (enableCustom)
-        {
-            if (!updated.TryGetMonitorProfile(_selectedProfileDevice, out _))
-            {
-                updated.SetMonitorProfile(_selectedProfileDevice, MonitorWidgetProfile.FromGlobal(updated));
-            }
-        }
-        else
-        {
-            updated.RemoveMonitorProfile(_selectedProfileDevice);
-        }
-
-        _settingsService.Save(updated);
-
-        _loading = true;
-        PopulateProfileScopeCombo(_settingsService.Current);
-        LoadProfileControlsFromSettings(_settingsService.Current);
-        UpdateControlAvailability(_settingsService.Current);
-        _loading = false;
-    }
-
     private void OnExternalSettingsChanged(object? sender, AppSettings s)
     {
         if (_savingFromSelf) return;
@@ -782,8 +1095,9 @@ public partial class SettingsWindow : Window
         {
             if (_loading) return;
             _loading = true;
-            PopulateProfileScopeCombo(s);
-            LoadProfileControlsFromSettings(s);
+            EnsureSelectedDisplayDevice(s);
+            RebuildDisplayCards(s);
+            LoadDisplayControlsFromSettings(s);
             ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
             ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
             ChkAutoStart.IsChecked = s.StartWithWindows;
@@ -796,11 +1110,13 @@ public partial class SettingsWindow : Window
     private void UpdateControlAvailability(AppSettings s)
     {
         bool floating = s.IsFloatingMode;
-        bool editingDisplay = !string.IsNullOrWhiteSpace(_selectedProfileDevice) && s.TargetMonitorDevice == AppSettings.AllMonitorsToken;
-        bool customEnabled = !editingDisplay || s.TryGetMonitorProfile(_selectedProfileDevice, out _);
-        bool layoutEditable = !floating && customEnabled;
+        var selectedMon = ResolveActiveMonitorForSettings(s);
+        bool selectedDisplayActive = selectedMon is null || IsDisplayActive(s, selectedMon, _monitors);
+        bool layoutEditable = !floating && selectedDisplayActive;
+        bool isArtOnly = _selectedWidgetLayout == WidgetLayoutStyle.ArtOnly;
 
-        WidthSlider.IsEnabled = layoutEditable;
+        // Disable controls that have no visible effect in ArtOnly mode to prevent confusing UX.
+        WidthSlider.IsEnabled = layoutEditable && !isArtOnly;
         LeftOffsetSlider.IsEnabled = layoutEditable;
         VertOffsetSlider.IsEnabled = layoutEditable;
         bool editingAutoScale = ChkAutoDisplayScale?.IsChecked == true;
@@ -808,31 +1124,37 @@ public partial class SettingsWindow : Window
         if (WidgetScaleSlider is not null) WidgetScaleSlider.IsEnabled = layoutEditable && !editingAutoScale;
         if (OptimizeDisplayBtn is not null) OptimizeDisplayBtn.IsEnabled = layoutEditable;
         UpdateDisplayProfileBanner(s, editingAutoScale);
-        MonitorCombo.IsEnabled = !floating;
         AlignmentCombo.IsEnabled = layoutEditable;
-        ControlModeCombo.IsEnabled = layoutEditable;
+        ControlModeCombo.IsEnabled = layoutEditable && !isArtOnly;
+        ChkScrollText.IsEnabled = layoutEditable && !isArtOnly;
         FloatOpacitySlider.IsEnabled = floating;
         HideDelayCombo.IsEnabled = s.IdleMode == IdleBehavior.AutoHide && !floating;
         FlyoutDismissSlider.IsEnabled = s.ShowFlyoutOnMediaKeys;
+        ChkPreferAppVolume.IsEnabled = s.ShowVolumeSlider;
         VisualizerStyleCombo.IsEnabled = s.EnableVisualizer;
         VisualizerSensSlider.IsEnabled = s.EnableVisualizer;
         LockPosCombo.IsEnabled = s.EnableLockKeysOsd;
         VolumeOsdPosCombo.IsEnabled = s.EnableVolumeOsd;
-        ChkTaskbarLyrics.IsEnabled = !floating && s.EnableSyncedLyrics;
+        ChkTaskbarLyrics.IsEnabled = !floating && selectedDisplayActive && s.EnableSyncedLyrics;
         bool tr = s.Language == AppLanguage.Turkish;
-        ChkTaskbarLyrics.ToolTip = s.EnableSyncedLyrics
+        ChkTaskbarLyrics.ToolTip = !s.EnableSyncedLyrics
             ? (tr
-                ? "Standart (2 satır) yerleşimde sanatçı satırında canlı şarkı sözünü gösterir."
-                : "Displays the live lyric line on the artist row in Standard (2-line) layout.")
-            : (tr
                 ? "Önce Medya Kartı sayfasından canlı şarkı sözlerini (LRCLIB) etkinleştirin."
-                : "Enable live synced lyrics (LRCLIB) on the Media Flyout page first.");
+                : "Enable live synced lyrics (LRCLIB) on the Media Flyout page first.")
+            : (_selectedWidgetLayout != WidgetLayoutStyle.Standard
+                ? (tr
+                    ? "Şarkı sözleri yalnızca Standart (2 satır) yerleşimde görünür."
+                    : "Taskbar lyrics are only shown in Standard (2-line) layout.")
+                : (tr
+                    ? "Standart (2 satır) yerleşimde sanatçı satırında canlı şarkı sözünü gösterir."
+                    : "Displays the live lyric line on the artist row in Standard (2-line) layout."));
         if (CardStyleSeamless is not null) CardStyleSeamless.IsEnabled = layoutEditable;
         if (CardStyleGlass is not null) CardStyleGlass.IsEnabled = layoutEditable;
         if (CardStyleSolid is not null) CardStyleSolid.IsEnabled = layoutEditable;
         if (CardLayoutStandard is not null) CardLayoutStandard.IsEnabled = layoutEditable;
         if (CardLayoutCompact is not null) CardLayoutCompact.IsEnabled = layoutEditable;
         if (CardLayoutArtOnly is not null) CardLayoutArtOnly.IsEnabled = layoutEditable;
+        UpdateActiveDisplayScopeBar(s);
         UpdateAccentSwatch(s);
         UpdateSafeZoneStatus(s);
     }
@@ -869,8 +1191,8 @@ public partial class SettingsWindow : Window
 
         try
         {
-            string targetDev = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
-                ? _selectedProfileDevice
+            string targetDev = !string.IsNullOrWhiteSpace(_selectedDisplayDevice)
+                ? _selectedDisplayDevice
                 : s.TargetMonitorDevice;
             var p = _taskbarTracker.ComputePlacementForMonitor(s, targetDev);
             int availDip = (int)Math.Round(p.AvailableZoneWidthPx / Math.Max(0.5, p.DpiScale));
@@ -970,40 +1292,15 @@ public partial class SettingsWindow : Window
         if (ReferenceEquals(sender, LanguageCombo) && selectedLang != _settingsService.Current.Language)
         {
             _loading = true;
-            string currentMon = GetSelectedMonitorDevice();
-            PopulateLocalizedCombos(selectedLang, currentMon);
+            PopulateLocalizedCombos();
             var preview = _settingsService.Current.Clone();
             preview.Language = selectedLang;
-            preview.TargetMonitorDevice = currentMon;
-            PopulateProfileScopeCombo(preview);
+            RebuildDisplayCards(preview);
             ApplyLocalization(selectedLang);
             _loading = false;
         }
 
         SaveCurrentFromUi();
-
-        if (ReferenceEquals(sender, MonitorCombo))
-        {
-            _loading = true;
-            PopulateProfileScopeCombo(_settingsService.Current);
-            LoadProfileControlsFromSettings(_settingsService.Current);
-            UpdateControlAvailability(_settingsService.Current);
-            _loading = false;
-        }
-    }
-
-    private string GetSelectedMonitorDevice()
-    {
-        int idx = MonitorCombo.SelectedIndex;
-        if (_monitors.Count > 1 && idx == MonitorCombo.Items.Count - 1)
-        {
-            return AppSettings.AllMonitorsToken;
-        }
-        if (idx >= 0 && idx < _monitors.Count)
-        {
-            return _monitors[idx].DeviceName;
-        }
-        return string.Empty;
     }
 
     private void SaveCurrentFromUi(bool liveDebounce = false)
@@ -1020,7 +1317,6 @@ public partial class SettingsWindow : Window
         }
 
         var updated = _settingsService.Current.Clone();
-        updated.TargetMonitorDevice = GetSelectedMonitorDevice();
 
         var chosenAlignment = AlignmentCombo.SelectedIndex == 1 ? TaskbarAlignment.Right : TaskbarAlignment.Left;
         var chosenStyle = _selectedWidgetStyle;
@@ -1039,26 +1335,30 @@ public partial class SettingsWindow : Window
             ? Math.Round(Math.Clamp(WidgetScaleSlider.Value / 100.0, 0.80, 1.30), 2)
             : 1.0;
 
-        bool editingCustomProfile = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
-                                    && updated.TargetMonitorDevice == AppSettings.AllMonitorsToken
-                                    && ChkUseCustomProfile?.IsChecked == true;
-        if (editingCustomProfile && !string.IsNullOrWhiteSpace(_selectedProfileDevice))
+        bool editingMultiDisplay = _monitors.Count > 1
+                                   && updated.TargetMonitorDevice == AppSettings.AllMonitorsToken
+                                   && !string.IsNullOrWhiteSpace(_selectedDisplayDevice);
+        if (editingMultiDisplay && !string.IsNullOrWhiteSpace(_selectedDisplayDevice))
         {
-            updated.SetMonitorProfile(_selectedProfileDevice, new MonitorWidgetProfile
+            bool keepEnabled = updated.IsMonitorEnabled(_selectedDisplayDevice);
+            if (keepEnabled)
             {
-                Enabled = ChkMonitorEnabled?.IsChecked != false,
-                Alignment = chosenAlignment,
-                WidgetStyle = chosenStyle,
-                WidgetLayout = chosenLayout,
-                ControlMode = chosenControlMode,
-                WidgetWidth = chosenWidth,
-                LeftOffsetPx = chosenLeftOffset,
-                VerticalOffsetPx = chosenVertOffset,
-                AutoAdaptDisplayScale = chosenAutoScale,
-                WidgetScale = chosenScale
-            });
+                updated.SetMonitorProfile(_selectedDisplayDevice, new MonitorWidgetProfile
+                {
+                    Enabled = true,
+                    Alignment = chosenAlignment,
+                    WidgetStyle = chosenStyle,
+                    WidgetLayout = chosenLayout,
+                    ControlMode = chosenControlMode,
+                    WidgetWidth = chosenWidth,
+                    LeftOffsetPx = chosenLeftOffset,
+                    VerticalOffsetPx = chosenVertOffset,
+                    AutoAdaptDisplayScale = chosenAutoScale,
+                    WidgetScale = chosenScale
+                });
+            }
         }
-        else if (string.IsNullOrWhiteSpace(_selectedProfileDevice) || updated.TargetMonitorDevice != AppSettings.AllMonitorsToken)
+        else
         {
             updated.Alignment = chosenAlignment;
             updated.WidgetStyle = chosenStyle;
@@ -1144,6 +1444,7 @@ public partial class SettingsWindow : Window
         updated.AutoUpdateEnabled = ChkAutoUpdate.IsChecked == true;
 
         SyncVisualOptionCards(chosenStyle, chosenLayout);
+        RebuildDisplayCards(updated);
         UpdateControlAvailability(updated);
         try
         {
@@ -1326,8 +1627,8 @@ public partial class SettingsWindow : Window
 
     private MonitorTaskbarInfo? ResolveActiveMonitorForSettings(AppSettings s)
     {
-        string target = !string.IsNullOrWhiteSpace(_selectedProfileDevice)
-            ? _selectedProfileDevice
+        string target = !string.IsNullOrWhiteSpace(_selectedDisplayDevice)
+            ? _selectedDisplayDevice
             : s.TargetMonitorDevice;
 
         if (!string.IsNullOrWhiteSpace(target) && target != AppSettings.AllMonitorsToken)
