@@ -20,7 +20,7 @@ public partial class SettingsWindow : Window
     [
         new(0, "Dil / Tema / Başlangıç", "Language / Theme / Startup", "dil language tema theme dark light auto başlangıç startup autostart"),
         new(0, "Vurgu Rengi / Özel Renk", "Accent Color / Swatches", "vurgu renk accent color swatch hex preset albüm album"),
-        new(0, "Güncellemeler ve Yedekleme", "Updates & JSON Backup", "update güncelleme backup yedek export import json dışa içe"),
+        new(0, "Güncellemeler ve Yedekleme", "Updates & JSON Backup", "update güncelleme otomatik auto backup yedek export import json dışa içe"),
         new(1, "Ekran Çözünürlüğü ve DPI Ölçeklendirme", "Display Resolution & DPI Scaling", "çözünürlük resolution dpi ölçek scale laptop dizüstü ekran optimize boyut size"),
         new(1, "Çoklu Ekran ve Profiller", "Multi-Monitor & Display Profiles", "ekran monitor display profil profile hizalama alignment left right"),
         new(1, "Widget Stili ve Yerleşim", "Widget Style & Layout Cards", "stil style seamless şeffaf glass cam solid kart card layout standard compact tek satır artonly simge icon"),
@@ -48,6 +48,7 @@ public partial class SettingsWindow : Window
     private readonly Action? _previewVolumeOsd;
     private readonly PlaybackHistoryService? _historyService;
     private readonly string? _nowPlayingSummary;
+    private readonly AutoUpdateService? _autoUpdateService;
     private readonly List<RadioButton> _accentSwatchButtons = [];
     private WidgetPalette? _pendingPalette;
 
@@ -64,6 +65,7 @@ public partial class SettingsWindow : Window
     internal System.Windows.Controls.CheckBox ChkTaskbarLyricsForTest => ChkTaskbarLyrics;
     internal System.Windows.Controls.CheckBox ChkSyncedLyricsForTest => ChkSyncedLyrics;
     internal System.Windows.Controls.CheckBox ChkAutoDisplayScaleForTest => ChkAutoDisplayScale;
+    internal System.Windows.Controls.CheckBox ChkAutoUpdateForTest => ChkAutoUpdate;
     internal Slider WidgetScaleSliderForTest => WidgetScaleSlider;
     internal TextBlock DisplayProfileBannerTextForTest => DisplayProfileBannerText;
     internal void ClickOptimizeDisplayForTest() => OptimizeDisplayBtn_Click(OptimizeDisplayBtn, new RoutedEventArgs());
@@ -108,7 +110,8 @@ public partial class SettingsWindow : Window
         Action? previewVolumeOsd = null,
         TaskbarTracker? taskbarTracker = null,
         PlaybackHistoryService? historyService = null,
-        string? nowPlayingSummary = null)
+        string? nowPlayingSummary = null,
+        AutoUpdateService? autoUpdateService = null)
     {
         InitializeComponent();
 
@@ -119,6 +122,7 @@ public partial class SettingsWindow : Window
         _previewVolumeOsd = previewVolumeOsd;
         _historyService = historyService;
         _nowPlayingSummary = nowPlayingSummary;
+        _autoUpdateService = autoUpdateService;
         _ownsTracker = taskbarTracker is null;
         _taskbarTracker = taskbarTracker ?? new TaskbarTracker();
         BuildAccentSwatchRow();
@@ -248,6 +252,7 @@ public partial class SettingsWindow : Window
         ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
         ChkHideFullscreen.IsChecked = s.HideInFullscreen;
         ChkAutoStart.IsChecked = s.StartWithWindows;
+        ChkAutoUpdate.IsChecked = s.AutoUpdateEnabled;
         ChkMediaKeyFlyout.IsChecked = s.ShowFlyoutOnMediaKeys;
         ChkShuffleRepeat.IsChecked = s.ShowShuffleRepeat;
         ChkVolumeSlider.IsChecked = s.ShowVolumeSlider;
@@ -410,6 +415,7 @@ public partial class SettingsWindow : Window
         LblAccentMode.Text = tr ? "Vurgu rengi modu" : "Accent color mode";
         LblAccentPreset.Text = tr ? "Özel vurgu rengi" : "Custom accent color";
         ChkAutoStart.Content = tr ? "Windows açıldığında otomatik başlat" : "Start automatically with Windows";
+        ChkAutoUpdate.Content = tr ? "Güncellemeleri otomatik indir ve kur" : "Download and install updates automatically";
         TipText.Text = tr
             ? "TaskbarBeat v3.1 tamamen ücretsiz ve açık kaynaklıdır (MIT). Ekran ve DPI uyumlu ölçeklendirme, ekran bazlı profiller, ses çıkış değiştirici, çalma geçmişi, mini yüzer mod, canlı şarkı sözleri (LRCLIB), uygulama bazlı ses ve genel kısayollar dahildir."
             : "TaskbarBeat v3.1 is 100% free and open-source (MIT). Includes adaptive display & DPI scaling, per-display profiles, audio output device switcher, playback history, seek preview, compact mini-float mode, synced lyrics (LRCLIB), per-app volume, and global hotkeys.";
@@ -775,6 +781,7 @@ public partial class SettingsWindow : Window
             ChkTaskbarLyrics.IsChecked = s.ShowLyricsOnTaskbar;
             ChkSyncedLyrics.IsChecked = s.EnableSyncedLyrics;
             ChkAutoStart.IsChecked = s.StartWithWindows;
+            ChkAutoUpdate.IsChecked = s.AutoUpdateEnabled;
             UpdateControlAvailability(s);
             _loading = false;
         });
@@ -1109,6 +1116,7 @@ public partial class SettingsWindow : Window
         updated.ShowLyricsOnTaskbar = ChkTaskbarLyrics.IsChecked == true;
         updated.HideInFullscreen = ChkHideFullscreen.IsChecked == true;
         updated.StartWithWindows = ChkAutoStart.IsChecked == true;
+        updated.AutoUpdateEnabled = ChkAutoUpdate.IsChecked == true;
 
         SyncVisualOptionCards(chosenStyle, chosenLayout);
         UpdateControlAvailability(updated);
@@ -1139,33 +1147,83 @@ public partial class SettingsWindow : Window
         CheckUpdateBtn.IsEnabled = false;
         UpdateStatusText.Text = tr ? "Kontrol ediliyor..." : "Checking for updates...";
 
-        var result = await UpdateCheckService.CheckForUpdatesAsync();
-        CheckUpdateBtn.IsEnabled = true;
-
-        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        if (_autoUpdateService is not null)
         {
-            UpdateStatusText.Text = tr
-                ? $"Kontrol edilemedi ({result.ErrorMessage})"
-                : $"Check failed ({result.ErrorMessage})";
+            var progress = new Progress<string>(msg => UpdateStatusText.Text = msg);
+            var (result, apply) = await _autoUpdateService.CheckAndInstallAsync(isManual: true, statusProgress: progress);
+            CheckUpdateBtn.IsEnabled = true;
+
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                UpdateStatusText.Text = tr
+                    ? $"Kontrol edilemedi ({result.ErrorMessage})"
+                    : $"Check failed ({result.ErrorMessage})";
+                return;
+            }
+
+            if (result.UpdateAvailable)
+            {
+                if (apply.Started)
+                {
+                    UpdateStatusText.Text = tr
+                        ? $"v{result.LatestVersion} kuruluyor..."
+                        : $"Installing v{result.LatestVersion}...";
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(apply.ErrorMessage))
+                {
+                    UpdateStatusText.Text = tr
+                        ? $"v{result.LatestVersion} indirilemedi ({apply.ErrorMessage})"
+                        : $"v{result.LatestVersion} update failed ({apply.ErrorMessage})";
+                    return;
+                }
+
+                UpdateStatusText.Text = tr
+                    ? $"Yeni sürüm mevcut: v{result.LatestVersion} (açılıyor...)"
+                    : $"Update available: v{result.LatestVersion} (opening...)";
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = result.ReleaseUrl, UseShellExecute = true });
+                }
+                catch { }
+            }
+            else
+            {
+                UpdateStatusText.Text = tr
+                    ? $"Güncelsiniz! (v{result.CurrentVersion})"
+                    : $"You're up to date! (v{result.CurrentVersion})";
+            }
             return;
         }
 
-        if (result.UpdateAvailable)
+        var fallbackResult = await UpdateCheckService.CheckForUpdatesAsync();
+        CheckUpdateBtn.IsEnabled = true;
+
+        if (!string.IsNullOrWhiteSpace(fallbackResult.ErrorMessage))
         {
             UpdateStatusText.Text = tr
-                ? $"Yeni sürüm mevcut: v{result.LatestVersion} (açılıyor...)"
-                : $"Update available: v{result.LatestVersion} (opening...)";
+                ? $"Kontrol edilemedi ({fallbackResult.ErrorMessage})"
+                : $"Check failed ({fallbackResult.ErrorMessage})";
+            return;
+        }
+
+        if (fallbackResult.UpdateAvailable)
+        {
+            UpdateStatusText.Text = tr
+                ? $"Yeni sürüm mevcut: v{fallbackResult.LatestVersion} (açılıyor...)"
+                : $"Update available: v{fallbackResult.LatestVersion} (opening...)";
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = result.ReleaseUrl, UseShellExecute = true });
+                Process.Start(new ProcessStartInfo { FileName = fallbackResult.ReleaseUrl, UseShellExecute = true });
             }
             catch { }
         }
         else
         {
             UpdateStatusText.Text = tr
-                ? $"Güncelsiniz! (v{result.CurrentVersion})"
-                : $"You're up to date! (v{result.CurrentVersion})";
+                ? $"Güncelsiniz! (v{fallbackResult.CurrentVersion})"
+                : $"You're up to date! (v{fallbackResult.CurrentVersion})";
         }
     }
 

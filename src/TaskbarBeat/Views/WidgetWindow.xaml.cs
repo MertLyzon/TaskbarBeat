@@ -171,6 +171,7 @@ public partial class WidgetWindow : Window
     internal double TitleFontSizeForTest => TitleText.FontSize;
     internal TextBlock ArtistTextElement => ArtistText;
     internal MenuItem CtxTaskbarLyricsElement => CtxTaskbarLyrics;
+    internal MenuItem CtxStartWithWindowsElement => CtxStartWithWindows;
     internal ContextMenu WidgetContextMenuElement => WidgetContextMenu;
     internal bool IsMenuMouseHookActiveForTest => _menuMouseHook != IntPtr.Zero;
     internal bool IsMenuWatchersActiveForTest => _menuMouseHook != IntPtr.Zero || _menuKeyboardHook != IntPtr.Zero;
@@ -178,6 +179,7 @@ public partial class WidgetWindow : Window
 
     internal void UpdateProgressBarForTest() => UpdateProgressBar();
     internal void ToggleTaskbarLyricsFromContextMenuForTest() => CtxTaskbarLyrics_Click(CtxTaskbarLyrics, new RoutedEventArgs());
+    internal void ToggleStartWithWindowsFromContextMenuForTest() => CtxStartWithWindows_Click(CtxStartWithWindows, new RoutedEventArgs());
     internal void SimulateGlobalMouseDownForTest(int screenX, int screenY) => HandleGlobalMouseDownWhileMenuOpen(screenX, screenY, bypassDebounce: true);
     internal void SimulateEscapeKeyForTest() => HandleGlobalEscapeWhileMenuOpen();
     internal IReadOnlyList<PixelRect> GetOpenContextMenuRectsForTest() => GetOpenContextMenuRects();
@@ -1545,6 +1547,9 @@ public partial class WidgetWindow : Window
         CtxTaskbarLyrics.Header = tr ? "Görev Çubuğunda Şarkı Sözü" : "Taskbar Lyrics";
         CtxTaskbarLyrics.IsChecked = _settingsService.Current.EnableSyncedLyrics && _settingsService.Current.ShowLyricsOnTaskbar;
 
+        CtxStartWithWindows.Header = tr ? "Windows ile başlat" : "Start with Windows";
+        CtxStartWithWindows.IsChecked = _settingsService.Current.StartWithWindows;
+
         CtxSettings.Header = tr ? "Ayarlar..." : "Settings...";
         CtxExit.Header = tr ? "Çıkış" : "Exit";
 
@@ -1740,6 +1745,11 @@ public partial class WidgetWindow : Window
             s.ShowLyricsOnTaskbar = enable;
             if (enable) s.EnableSyncedLyrics = true;
         });
+    }
+
+    private void CtxStartWithWindows_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Update(s => s.StartWithWindows = !s.StartWithWindows);
     }
 
     private void CtxDisplayStyle_Click(object sender, RoutedEventArgs e)

@@ -41,6 +41,7 @@
             </MenuItem>
             <MenuItem x:Name="FlyCtxCompactFloat" Style="{StaticResource FluentMenuItem}" Header="Mini Yüzer Mod" IsCheckable="True" Click="FlyCtxCompactFloat_Click" Visibility="Collapsed" />
             <MenuItem x:Name="FlyCtxTaskbarLyrics" Style="{StaticResource FluentMenuItem}" Header="Görev Çubuğunda Şarkı Sözü" IsCheckable="True" Click="FlyCtxTaskbarLyrics_Click" />
+            <MenuItem x:Name="FlyCtxStartWithWindows" Style="{StaticResource FluentMenuItem}" Header="Windows ile başlat" IsCheckable="True" Click="FlyCtxStartWithWindows_Click" />
             <MenuItem x:Name="FlyCtxOpenApp" Style="{StaticResource FluentMenuItem}" Header="Uygulamayı Aç" Click="FlyCtxOpenApp_Click" />
             <MenuItem x:Name="FlyCtxDockToggle" Style="{StaticResource FluentMenuItem}" Header="Yüzer Pencereye Ayır" Click="FlyCtxDockToggle_Click" />
             <Separator Style="{StaticResource FluentMenuSeparator}" />

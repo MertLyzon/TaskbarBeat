@@ -66,8 +66,24 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\TaskbarBeat.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\TaskbarBeat.exe"; Flags: nowait skipifnotsilent; Check: HasAutoRestartParam
 
 [Code]
+function HasAutoRestartParam(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), '/AUTORESTART') = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 procedure StopRunningApp();
 var
   ResultCode: Integer;

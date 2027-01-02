@@ -216,6 +216,9 @@ public sealed class AppSettings
     public bool EnablePlaybackHistory { get; set; } = true;
     public bool HideInFullscreen { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+    public bool AutoUpdateEnabled { get; set; } = true;
+    public int AutoUpdateIntervalHours { get; set; } = 6;
+    public string LastUpdateCheckUtc { get; set; } = string.Empty;
 
     public AppSettings Clone() => new()
     {
@@ -263,7 +266,10 @@ public sealed class AppSettings
         EnableTrackChangeAnimation = EnableTrackChangeAnimation,
         EnablePlaybackHistory = EnablePlaybackHistory,
         HideInFullscreen = HideInFullscreen,
-        StartWithWindows = StartWithWindows
+        StartWithWindows = StartWithWindows,
+        AutoUpdateEnabled = AutoUpdateEnabled,
+        AutoUpdateIntervalHours = AutoUpdateIntervalHours,
+        LastUpdateCheckUtc = LastUpdateCheckUtc
     };
 
     public void Clamp()
@@ -272,6 +278,8 @@ public sealed class AppSettings
         CustomAccentHex = string.IsNullOrWhiteSpace(CustomAccentHex) ? "#1DB954" : CustomAccentHex.Trim();
         IgnoredApps ??= [];
         AutoHideDelaySeconds = Math.Clamp(AutoHideDelaySeconds, 0, 60);
+        AutoUpdateIntervalHours = Math.Clamp(AutoUpdateIntervalHours, 1, 168);
+        LastUpdateCheckUtc ??= string.Empty;
         FloatingOpacity = Math.Clamp(FloatingOpacity, 0.60, 1.00);
         FlyoutAutoDismissSeconds = Math.Clamp(FlyoutAutoDismissSeconds, 2, 15);
         VisualizerSensitivity = Math.Clamp(VisualizerSensitivity, 0.4, 3.0);

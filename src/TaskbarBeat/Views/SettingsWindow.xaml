@@ -187,17 +187,20 @@
                         </Border>
 
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,12" Margin="0,0,0,12">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v3.1.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
-                                </StackPanel>
-                                <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
-                            </Grid>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="LblUpdateTitle" Text="Sürüm Kontrolü" FontSize="12.5" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="UpdateStatusText" Text="Mevcut sürüm: v3.1.0" FontSize="11.5" Foreground="{DynamicResource FluentTextSecondary}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <Button x:Name="CheckUpdateBtn" Grid.Column="1" Style="{StaticResource FluentButton}" Content="Güncellemeleri Denetle" VerticalAlignment="Center" Click="CheckUpdateBtn_Click" />
+                                </Grid>
+                                <CheckBox x:Name="ChkAutoUpdate" Style="{StaticResource FluentToggleSwitch}" Content="Güncellemeleri otomatik indir ve kur" Margin="0,10,0,0" Checked="AnySetting_Changed" Unchecked="AnySetting_Changed" />
+                            </StackPanel>
                         </Border>
 
                         <Border CornerRadius="10" Background="{DynamicResource FluentCardBg}" BorderBrush="{DynamicResource FluentBorder}" BorderThickness="1" Padding="16,12">

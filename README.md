@@ -45,7 +45,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 - **Per-App + System Master Volume Control** — Toggle between controlling the active player's volume independently (e.g., Spotify or Chrome) or System Master Volume directly inside the flyout.
 - **Optional Acrylic Volume OSD & Global Hotkeys** — Sleek focus-safe Volume OSD pill + optional `Ctrl+Alt+Space` (Play/Pause), `Ctrl+Alt+Left/Right` (Prev/Next), `Ctrl+Alt+M` (Flyout), `Ctrl+Alt+F` (Floating Mode) for 60%/TKL keyboards.
 - **Settings Backup (JSON Export / Import)** — Back up and restore all settings from *Settings → General*.
-- **One-Click GitHub Update Checker** — Check for new releases right from *Settings → General*.
+- **Automatic Background Self-Updater (SHA-256 Verified)** — Installed and portable builds periodically check GitHub Releases in the background (every 6 hours by default, configurable toggle in *Settings → General*), verify downloads against `SHA256SUMS.txt` and binary/archive integrity, defer installation while fullscreen games/videos are running, and silently update &amp; relaunch with zero manual re-downloads.
 - **App Filter (Ignore List)** — Exclude browsers or unwanted media sources (e.g., Chrome/Edge tabs) so only your preferred players appear.
 - **Bilingual Windows 11 Fluent 2 Settings App** — Full English & Turkish interface with **real-time settings search**, **visual style & layout preview cards**, **clickable accent color swatches**, **status hero card**, **per-display customization**, atomic settings persistence, **relaunch-to-Settings single-instance activation** (launching `TaskbarBeat.exe` again while running brings Settings straight to the front), **retry-safe Win32 Unicode clipboard copy**, and live taskbar preview.
 
@@ -58,7 +58,7 @@ Go to the **[Latest Release](https://github.com/MertLyzon/TaskbarBeat/releases/l
 | **Left-click widget** | Toggle Acrylic media flyout |
 | **Middle-click widget** | Play / Pause |
 | **Mouse wheel on widget** | Switch between active media apps (when 2+ are open) |
-| **Right-click widget / flyout** | Native cursor-anchored quick menu in docked, floating, and compact modes (Play/Pause, Prev, Next, Switch Source, Sleep Timer, Taskbar Lyrics, Appearance, Detach/Dock, Settings, Exit) |
+| **Right-click widget / flyout** | Native cursor-anchored quick menu in docked, floating, and compact modes (Play/Pause, Prev, Next, Switch Source, Sleep Timer, Taskbar Lyrics, Start with Windows, Appearance, Detach/Dock, Settings, Exit) |
 | **Hover widget** | Reveal playback controls (in *On Hover* mode) |
 | **Hardware Media Keys** | Auto-pop Acrylic media flyout (configurable) |
 | **Caps / Num / Scroll Lock** | Show Acrylic Lock Keys OSD (configurable) |

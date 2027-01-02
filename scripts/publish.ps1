@@ -66,3 +66,18 @@ if (-not $SkipInstaller) {
     $setupExe = Join-Path $releaseDir "TaskbarBeat-Setup-$Version.exe"
     Write-Host "Created Windows Setup: $setupExe" -ForegroundColor Green
 }
+
+$checksumsPath = Join-Path $releaseDir "SHA256SUMS.txt"
+$hashLines = @()
+foreach ($artifact in @($setupExe, $portableZip)) {
+    if ($artifact -and (Test-Path $artifact)) {
+        $hash = (Get-FileHash -Path $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+        $name = [System.IO.Path]::GetFileName($artifact)
+        $hashLines += "$hash  $name"
+    }
+}
+if ($hashLines.Count -gt 0) {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($checksumsPath, $hashLines, $utf8NoBom)
+    Write-Host "Created checksum manifest: $checksumsPath" -ForegroundColor Green
+}

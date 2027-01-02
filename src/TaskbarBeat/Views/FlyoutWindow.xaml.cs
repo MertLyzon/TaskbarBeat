@@ -223,6 +223,7 @@ public partial class FlyoutWindow : Window
     internal Border HistoryPanelElement => HistoryPanel;
     internal ContextMenu? SleepTimerMenuElement => SleepTimerBtn.ContextMenu;
     internal ContextMenu FlyoutContextMenuElement => FlyoutContextMenu;
+    internal MenuItem FlyCtxStartWithWindowsElement => FlyCtxStartWithWindows;
     internal Border FlyoutEqBadgeElement => FlyoutEqBadge;
     internal Canvas FlyoutVisualizerCanvasElement => FlyoutVisualizerCanvas;
     internal Rectangle[] FlyoutVisualizerBarsForTest => _visualizerBars;
@@ -240,6 +241,7 @@ public partial class FlyoutWindow : Window
     internal void ToggleLyricsForTest() => LyricsToggle_Click(LyricsToggleBtn, new RoutedEventArgs());
     internal void ToggleHistoryForTest() => HistoryToggle_Click(HistoryBtn, new RoutedEventArgs());
     internal void ToggleCompactFloatingForTest() => CompactToggle_Click(CompactToggleBtn, new RoutedEventArgs());
+    internal void ToggleStartWithWindowsFromContextMenuForTest() => FlyCtxStartWithWindows_Click(FlyCtxStartWithWindows, new RoutedEventArgs());
 
     internal static string ComputeSeekPreviewText(MediaSessionInfo info, double ratio)
     {
@@ -1780,6 +1782,9 @@ public partial class FlyoutWindow : Window
         FlyCtxTaskbarLyrics.Header = tr ? "Görev Çubuğunda Şarkı Sözü" : "Taskbar Lyrics";
         FlyCtxTaskbarLyrics.IsChecked = _settingsService.Current.EnableSyncedLyrics && _settingsService.Current.ShowLyricsOnTaskbar;
 
+        FlyCtxStartWithWindows.Header = tr ? "Windows ile başlat" : "Start with Windows";
+        FlyCtxStartWithWindows.IsChecked = _settingsService.Current.StartWithWindows;
+
         FlyCtxOpenApp.Header = _currentMedia.HasSession
             ? (tr ? $"{_currentMedia.SourceDisplayName} Uygulamasını Aç" : $"Open {_currentMedia.SourceDisplayName}")
             : (tr ? "Uygulamayı Aç" : "Open App");
@@ -1822,6 +1827,11 @@ public partial class FlyoutWindow : Window
             s.ShowLyricsOnTaskbar = enable;
             if (enable) s.EnableSyncedLyrics = true;
         });
+    }
+
+    private void FlyCtxStartWithWindows_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsService.Update(s => s.StartWithWindows = !s.StartWithWindows);
     }
 
     private void FlyCtxOpenApp_Click(object sender, RoutedEventArgs e) => OpenApp_Click(sender, e);

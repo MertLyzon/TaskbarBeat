@@ -22,6 +22,7 @@ public partial class App : Application
     private LyricsService? _lyricsService;
     private SleepTimerService? _sleepTimerService;
     private PlaybackHistoryService? _historyService;
+    private AutoUpdateService? _autoUpdateService;
     private GlobalInputHookService? _inputHookService;
     private TrayIconService? _trayIconService;
     private FlyoutWindow? _flyoutWindow;
@@ -77,6 +78,7 @@ public partial class App : Application
             _lyricsService = new LyricsService();
             _sleepTimerService = new SleepTimerService();
             _historyService = new PlaybackHistoryService();
+            _autoUpdateService = new AutoUpdateService(_settingsService, () => Dispatcher.BeginInvoke(ExitApplication));
             _sleepTimerService.Expired += (_, _) =>
             {
                 Dispatcher.BeginInvoke(async () =>
@@ -252,6 +254,7 @@ public partial class App : Application
                 || _settingsService.Current.ShowFlyoutOnMediaKeys
                 || _settingsService.Current.EnableGlobalHotkeys);
             await _mediaService.InitializeAsync();
+            _autoUpdateService.Start();
 
             if (_settingsService.Current.IsFloatingMode)
             {
@@ -641,7 +644,8 @@ public partial class App : Application
                 historyService: _historyService,
                 nowPlayingSummary: _mediaService?.CurrentMedia is { HasSession: true, HasTitle: true } m
                     ? (string.IsNullOrWhiteSpace(m.Artist) ? m.Title : $"{m.Title} — {m.Artist}")
-                    : null);
+                    : null,
+                autoUpdateService: _autoUpdateService);
 
             _settingsWindow.ApplyTheme(palette);
             _settingsWindow.Closed += (_, _) =>
@@ -699,6 +703,8 @@ public partial class App : Application
         _widgetWindows.Clear();
 
         SafeCancelAndClear(ref _lyricsCts);
+        _autoUpdateService?.Dispose();
+        _autoUpdateService = null;
         _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();
@@ -715,6 +721,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         SafeCancelAndClear(ref _lyricsCts);
+        _autoUpdateService?.Dispose();
+        _autoUpdateService = null;
         _sleepTimerService?.Dispose();
         _inputHookService?.Dispose();
         _visualizerService?.Dispose();

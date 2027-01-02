@@ -4512,4 +4512,244 @@ public sealed class CoreLogicTests
         App.SafeCancelAndClear(ref shared);
         Assert.Null(Volatile.Read(ref shared));
     }
+
+    [Fact]
+    public void WidgetAndFlyout_StartWithWindows_ContextMenuToggleSyncsSettingsAndLabels()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_StartCtx_{Guid.NewGuid():N}");
+        string filePath = Path.Combine(tempDir, "settings.json");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                using var media = new MediaService();
+                using var theme = new ThemeService();
+                using var tracker = new TaskbarTracker();
+                using var viz = new AudioVisualizerService();
+                using var vol = new AudioVolumeService();
+                using var sleep = new SleepTimerService(enableDispatcherTimer: false);
+                var settings = new SettingsService(filePath);
+                var flyout = new FlyoutWindow(media, settings, viz, vol, sleep, () => { }, () => { });
+                var widget = new WidgetWindow(media, settings, theme, tracker, viz, flyout, sleep, () => { }, () => { }, () => { })
+                {
+                    ShowActivated = false,
+                    Left = -20000,
+                    Top = -20000
+                };
+                widget.Show();
+
+                // Turkish initial state
+                settings.Update(s =>
+                {
+                    s.Language = AppLanguage.Turkish;
+                    s.StartWithWindows = false;
+                });
+                widget.WidgetContextMenuElement.IsOpen = true;
+                FlushDispatcher();
+                Assert.Equal("Windows ile başlat", widget.CtxStartWithWindowsElement.Header);
+                Assert.False(widget.CtxStartWithWindowsElement.IsChecked);
+
+                widget.ToggleStartWithWindowsFromContextMenuForTest();
+                Assert.True(settings.Current.StartWithWindows);
+                widget.DismissContextMenu();
+
+                flyout.OpenFlyoutContextMenuForTest();
+                Assert.Equal("Windows ile başlat", flyout.FlyCtxStartWithWindowsElement.Header);
+                Assert.True(flyout.FlyCtxStartWithWindowsElement.IsChecked);
+
+                // Switch to English and toggle off via Flyout context menu
+                settings.Update(s => s.Language = AppLanguage.English);
+                flyout.ToggleStartWithWindowsFromContextMenuForTest();
+                Assert.False(settings.Current.StartWithWindows);
+                flyout.OpenFlyoutContextMenuForTest();
+                Assert.Equal("Start with Windows", flyout.FlyCtxStartWithWindowsElement.Header);
+                Assert.False(flyout.FlyCtxStartWithWindowsElement.IsChecked);
+
+                widget.WidgetContextMenuElement.IsOpen = true;
+                FlushDispatcher();
+                Assert.Equal("Start with Windows", widget.CtxStartWithWindowsElement.Header);
+                Assert.False(widget.CtxStartWithWindowsElement.IsChecked);
+                widget.DismissContextMenu();
+
+                widget.Close();
+                flyout.Close();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void UpdateCheckService_ParseReleaseJson_Sha256AndTrustedUrlValidation()
+    {
+        const string sampleHashExe = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string sampleHashZip = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        const string releaseJson = """
+            {
+              "tag_name": "v3.2.0",
+              "html_url": "https://github.com/MertLyzon/TaskbarBeat/releases/tag/v3.2.0",
+              "assets": [
+                {
+                  "name": "TaskbarBeat-Setup-3.2.0.exe",
+                  "size": 78000000,
+                  "browser_download_url": "https://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/TaskbarBeat-Setup-3.2.0.exe"
+                },
+                {
+                  "name": "TaskbarBeat-3.2.0-win-x64-portable.zip",
+                  "size": 74000000,
+                  "browser_download_url": "https://objects.githubusercontent.com/github-production-release-asset/123/TaskbarBeat-3.2.0-win-x64-portable.zip"
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "size": 210,
+                  "browser_download_url": "https://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/SHA256SUMS.txt"
+                },
+                {
+                  "name": "TaskbarBeat-Setup-9.9.9.exe",
+                  "size": 1024,
+                  "browser_download_url": "https://evil.example.com/TaskbarBeat-Setup-9.9.9.exe"
+                }
+              ]
+            }
+            """;
+
+        var newer = UpdateCheckService.ParseReleaseJson(releaseJson, new Version(3, 1, 0));
+        Assert.True(newer.UpdateAvailable);
+        Assert.Equal("3.1.0", newer.CurrentVersion);
+        Assert.Equal("3.2.0", newer.LatestVersion);
+        Assert.Equal("https://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/TaskbarBeat-Setup-3.2.0.exe", newer.InstallerDownloadUrl);
+        Assert.Equal(78000000, newer.InstallerSizeBytes);
+        Assert.Equal("https://objects.githubusercontent.com/github-production-release-asset/123/TaskbarBeat-3.2.0-win-x64-portable.zip", newer.PortableZipDownloadUrl);
+        Assert.Equal("https://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/SHA256SUMS.txt", newer.ChecksumsDownloadUrl);
+
+        var same = UpdateCheckService.ParseReleaseJson(releaseJson, new Version(3, 2, 0));
+        Assert.False(same.UpdateAvailable);
+
+        var older = UpdateCheckService.ParseReleaseJson(releaseJson, new Version(3, 5, 0));
+        Assert.False(older.UpdateAvailable);
+
+        // SHA256SUMS parsing (handles both space and binary '*' markers, case-insensitive)
+        string sums = $"{sampleHashExe.ToUpperInvariant()}  TaskbarBeat-Setup-3.2.0.exe\n{sampleHashZip} *TaskbarBeat-3.2.0-win-x64-portable.zip\n";
+        Assert.Equal(sampleHashExe, UpdateCheckService.ParseSha256Sums(sums, "TaskbarBeat-Setup-3.2.0.exe"));
+        Assert.Equal(sampleHashZip, UpdateCheckService.ParseSha256Sums(sums, "taskbarbeat-3.2.0-win-x64-portable.zip"));
+        Assert.Null(UpdateCheckService.ParseSha256Sums(sums, "missing.exe"));
+
+        // Trusted URL validation
+        Assert.True(UpdateCheckService.IsTrustedDownloadUrl("https://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/TaskbarBeat-Setup-3.2.0.exe"));
+        Assert.True(UpdateCheckService.IsTrustedDownloadUrl("https://release-assets.githubusercontent.com/asset/123"));
+        Assert.False(UpdateCheckService.IsTrustedDownloadUrl("http://github.com/MertLyzon/TaskbarBeat/releases/download/v3.2.0/a.exe"));
+        Assert.False(UpdateCheckService.IsTrustedDownloadUrl("https://github.com/otheruser/otherrepo/releases/download/v1/a.exe"));
+        Assert.False(UpdateCheckService.IsTrustedDownloadUrl("https://evil.example.com/TaskbarBeat-Setup-3.2.0.exe"));
+    }
+
+    [Fact]
+    public void AutoUpdateService_ScheduleGuard_InstallMode_AndArtifactValidation()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"TaskbarBeat_AutoUpd_{Guid.NewGuid():N}");
+        string installDir = Path.Combine(tempDir, "installed");
+        string portableDir = Path.Combine(tempDir, "portable");
+        string updatesDir = Path.Combine(tempDir, "updates");
+        string settingsPath = Path.Combine(tempDir, "settings.json");
+        Directory.CreateDirectory(installDir);
+        Directory.CreateDirectory(portableDir);
+        Directory.CreateDirectory(updatesDir);
+
+        try
+        {
+            // 1. Schedule checks
+            var now = new DateTime(2027, 1, 2, 12, 0, 0, DateTimeKind.Utc);
+            var s = new AppSettings { AutoUpdateEnabled = true, AutoUpdateIntervalHours = 6, LastUpdateCheckUtc = string.Empty };
+            Assert.True(AutoUpdateService.ShouldCheckNow(s, now));
+
+            s.LastUpdateCheckUtc = now.AddHours(-2).ToString("O");
+            Assert.False(AutoUpdateService.ShouldCheckNow(s, now));
+
+            s.LastUpdateCheckUtc = now.AddHours(-6.5).ToString("O");
+            Assert.True(AutoUpdateService.ShouldCheckNow(s, now));
+
+            s.AutoUpdateEnabled = false;
+            Assert.False(AutoUpdateService.ShouldCheckNow(s, now));
+
+            // 2. Settings round-trip & clamping
+            var svc = new SettingsService(settingsPath);
+            svc.Update(cfg =>
+            {
+                cfg.AutoUpdateEnabled = false;
+                cfg.AutoUpdateIntervalHours = 999; // clamped to 168
+            });
+            svc.FlushPendingSave();
+            var reloaded = new SettingsService(settingsPath);
+            Assert.False(reloaded.Current.AutoUpdateEnabled);
+            Assert.Equal(168, reloaded.Current.AutoUpdateIntervalHours);
+
+            // 3. Install mode detection
+            File.WriteAllText(Path.Combine(installDir, "unins000.exe"), "stub");
+            Assert.Equal(UpdateInstallMode.Installer, AutoUpdateService.DetectInstallMode(Path.Combine(installDir, "TaskbarBeat.exe")));
+            Assert.Equal(UpdateInstallMode.Portable, AutoUpdateService.DetectInstallMode(Path.Combine(portableDir, "TaskbarBeat.exe")));
+
+            // 4. Artifact validation (PE exe + SHA-256, fake HTML, portable ZIP)
+            string validExe = Path.Combine(tempDir, "setup.exe");
+            File.WriteAllBytes(validExe, [0x4D, 0x5A, 0x90, 0x00, 0x03, 0x00]);
+            string exeHash = AutoUpdateService.ComputeFileSha256(validExe);
+            Assert.True(AutoUpdateService.ValidateDownloadedArtifact(validExe, UpdateInstallMode.Installer, exeHash, out _));
+            Assert.False(AutoUpdateService.ValidateDownloadedArtifact(validExe, UpdateInstallMode.Installer, "0000000000000000000000000000000000000000000000000000000000000000", out _));
+
+            string fakeExe = Path.Combine(tempDir, "notfound.exe");
+            File.WriteAllText(fakeExe, "<html>404 Not Found</html>");
+            Assert.False(AutoUpdateService.ValidateDownloadedArtifact(fakeExe, UpdateInstallMode.Installer, null, out _));
+
+            string validZip = Path.Combine(tempDir, "valid.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(validZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("TaskbarBeat.exe");
+                using var w = entry.Open();
+                w.Write([0x4D, 0x5A]);
+            }
+            string zipHash = AutoUpdateService.ComputeFileSha256(validZip);
+            Assert.True(AutoUpdateService.ValidateDownloadedArtifact(validZip, UpdateInstallMode.Portable, zipHash, out _));
+
+            string badZip = Path.Combine(tempDir, "bad.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(badZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("readme.txt");
+                using var w = new StreamWriter(entry.Open());
+                w.Write("wrong archive");
+            }
+            Assert.False(AutoUpdateService.ValidateDownloadedArtifact(badZip, UpdateInstallMode.Portable, null, out _));
+
+            // 5. Crash-loop guard & cleanup after version bump
+            using var updater = new AutoUpdateService(svc, () => { }, updatesDir);
+            Assert.True(updater.CanAttemptAutoInstall("3.2.0"));
+            updater.RecordInstallAttempt("3.2.0");
+            Assert.True(updater.CanAttemptAutoInstall("3.2.0"));
+            updater.RecordInstallAttempt("3.2.0");
+            Assert.False(updater.CanAttemptAutoInstall("3.2.0"));
+
+            File.WriteAllText(Path.Combine(updatesDir, "TaskbarBeat-Setup-3.2.0.exe"), "old");
+            updater.CleanupStaleUpdates("3.2.0");
+            Assert.True(updater.CanAttemptAutoInstall("3.2.0"));
+            Assert.False(File.Exists(Path.Combine(updatesDir, "TaskbarBeat-Setup-3.2.0.exe")));
+
+            // 6. Silent installer arguments & portable swap script
+            Assert.Contains("/VERYSILENT", AutoUpdateService.BuildInstallerArguments());
+            Assert.Contains("/AUTORESTART", AutoUpdateService.BuildInstallerArguments());
+            string script = AutoUpdateService.BuildPortableSwapScript(1234, @"C:\stage\TaskbarBeat.exe", @"C:\app\TaskbarBeat.exe", @"C:\stage");
+            Assert.Contains("1234", script);
+            Assert.Contains(@"C:\app\TaskbarBeat.exe", script);
+            Assert.Contains("Start-Process", script);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }
